@@ -449,16 +449,28 @@ class UkraineOutagesCardEditor extends HTMLElement {
   }
 }
 
-if (!customElements.get(CARD)) customElements.define(CARD, UkraineOutagesCard);
-if (!customElements.get(EDITOR)) customElements.define(EDITOR, UkraineOutagesCardEditor);
-window.customCards = window.customCards || [];
-if (!window.customCards.some((c) => c.type === CARD)) {
-  const t = STRINGS[(navigator.language || "uk").split("-")[0]] || STRINGS.uk;
-  window.customCards.push({
-    type: CARD,
-    name: t.name,
-    description: t.description,
-    preview: true,
-    documentationURL: "https://github.com/fastiuk/ukraine-energy-monitor#картка",
-  });
+function register() {
+  if (!customElements.get(CARD)) customElements.define(CARD, UkraineOutagesCard);
+  if (!customElements.get(EDITOR)) customElements.define(EDITOR, UkraineOutagesCardEditor);
+  window.customCards = window.customCards || [];
+  if (!window.customCards.some((c) => c.type === CARD)) {
+    const t = STRINGS[(navigator.language || "uk").split("-")[0]] || STRINGS.uk;
+    window.customCards.push({
+      type: CARD,
+      name: t.name,
+      description: t.description,
+      preview: true,
+      documentationURL: "https://github.com/fastiuk/ukraine-energy-monitor#картка",
+    });
+  }
 }
+
+// Home Assistant's frontend replaces window.customElements with a scoped custom element registry
+// polyfill (its app entrypoint installs it right before it defines <home-assistant>) and looks
+// cards up only in that registry. index.html imports this script alongside the frontend, so it can
+// run before the swap: an element defined then stays in the browser's own registry, which Home
+// Assistant never reads ("Custom element doesn't exist", on some page loads). Once the frontend's
+// root element is defined, customElements is the registry it reads: <home-assistant> in the app,
+// <hc-main> on a Cast receiver (no polyfill there). Loaded later, as a dashboard resource, the
+// wait is over at once.
+Promise.race([customElements.whenDefined("home-assistant"), customElements.whenDefined("hc-main")]).then(register);
