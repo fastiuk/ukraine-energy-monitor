@@ -114,10 +114,12 @@ DisconSchedule.preset = {"sch_names": {"GPV1.1": "Черга 1.1"}, "time_type":
 
 ### outage-data-ua — дзеркало ДТЕК [V]
 
-`https://raw.githubusercontent.com/Baskerville42/outage-data-ua/main/data/{kyiv,kyiv-region,odesa,dnipro}.json`,
+`https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/{kyiv,kyiv-region,odesa,dnipro}.json`,
 MIT, оновлюється ~кожні 5 хв (Playwright). Формат — `fact`/`preset` ДТЕК як є, плюс `lastUpdated` і
 `lastUpdateStatus.ok`. Єдине джерело для **Київщини**; для решти — запасне. Коли WAF блокує автора,
 файл лишається старим з `ok=false` — перевіряти `ok` і `fact.update`.
+Наприкінці листопада 2026 сховище переїхало від Baskerville42 до організації uapowerguardkit (автор серед
+учасників); старий адрес з 30.11 віддавав застарілий файл, а з 05.12 — 404, і Київщина лишилась без графіків.
 
 ### ЦЕК (Дніпропетровщина) [V]
 

@@ -167,7 +167,7 @@ def test_what_each_operator_reads():
     assert official_cell(operator("kherson-oe")) == "—"
     assert source_cell(operator("dtek-kem")) == (
         "[API](https://app.yasno.ua/api/blackout-service/public/shutdowns/regions/25/dsos/902/planned-outages)"
-        " · резерв: [неофіційне дзеркало](https://github.com/Baskerville42/outage-data-ua)"
+        " · резерв: [неофіційне дзеркало](https://github.com/uapowerguardkit/outage-data-ua)"
     )
     assert source_cell(operator("kirovohrad-oe")).startswith("[Telegram-канал](https://t.me/s/SvitloKropyvnytskyiMisto)")
     assert source_cell(operator("ternopil-oe")) == "API"  # per address: no one link
