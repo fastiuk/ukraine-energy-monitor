@@ -154,7 +154,7 @@ class DtekPage(Provider):
         return await asyncio.to_thread(lambda: parse_fact(extract_fact(resp.text()), self.groups))
 
 
-MIRROR_URL = "https://raw.githubusercontent.com/Baskerville42/outage-data-ua/main/data/{region}.json"
+MIRROR_URL = "https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/{region}.json"
 #: The mirror refreshes every few minutes; hours without a refresh mean it stopped working.
 MIRROR_MAX_AGE = timedelta(hours=3)
 
@@ -175,12 +175,12 @@ def parse_mirror(payload: Any, now: datetime, groups: GroupMap = plain_groups) -
 
 
 class OutageDataUa(Provider):
-    """github.com/Baskerville42/outage-data-ua (MIT): DTEK data for regions behind Imperva."""
+    """github.com/uapowerguardkit/outage-data-ua (MIT): DTEK data for regions behind Imperva."""
 
     hosts = frozenset({"raw.githubusercontent.com"})
     kind = Kind.PAGE
     kind = Kind.MIRROR
-    page = "https://github.com/Baskerville42/outage-data-ua"
+    page = "https://github.com/uapowerguardkit/outage-data-ua"
     #: raw.githubusercontent.com caches files for 5 minutes.
     min_interval = 300
 
