@@ -50,6 +50,8 @@ def parse(page: str, now: datetime) -> DaySchedule | None:
         fail("Chernivtsi: no gsv_t date block")
     dates = _own_dates(title)
     if not dates:
+        if _DATE_RE.search(title.text()):  # dates, but every one a link: not a page we know
+            fail("Chernivtsi: gsv_t has no date of its own")
         return None
     if len(dates) > 1:
         fail("Chernivtsi: gsv_t has more than one date of its own")

@@ -186,3 +186,34 @@ def test_combine_uses_latest_update_in_absolute_time():
     later = DaySchedule(FALL, repeated(3, 15, fold=1), {"1.2": ()})
     combined = combine_schedules([{FALL: earlier}, {FALL: later}])[FALL]
     assert combined.updated_at.astimezone(UTC) == later.updated_at.astimezone(UTC)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("03:00-04:00", []),                       # inside the skipped hour: nothing
+    ("03:00-03:30", []),
+    ("03:30-04:00", []),
+    ("23:00-03:00", [("23:00", "04:00")]),    # ends when the clock jumps, not an hour later
+    ("22:00-03:30", [("22:00", "04:00")]),
+    ("02:00-05:00", [("02:00", "05:00")]),
+    ("21:00-02:00", [("21:00", "02:00")]),
+    ("10:00-00:00", [("10:00", "00:00")]),
+    ("00:00-24:00", [("00:00", "00:00")]),
+])
+def test_text_intervals_on_the_spring_change_day(text, expected):
+    from ua_outages.providers._text import parse_intervals
+
+    day = date(2027, 3, 28)  # the spring change of 2027
+    before = day - timedelta(days=1)
+    outages = parse_intervals(before if text.startswith(("23", "22")) else day, text) or ()
+    got = [(o.start.astimezone(KYIV).strftime("%H:%M"), o.end.astimezone(KYIV).strftime("%H:%M")) for o in outages]
+    assert got == expected
+    assert all(o.duration <= timedelta(hours=24) for o in outages)
+
+
+def test_naive_and_far_times_are_left_as_they_are():
+    from ua_outages.models import real_time
+
+    naive = datetime(2026, 3, 29, 3, 30)
+    assert real_time(naive) is naive
+    far = datetime(1, 1, 1, 0, 0, tzinfo=KYIV)
+    assert real_time(far) is far

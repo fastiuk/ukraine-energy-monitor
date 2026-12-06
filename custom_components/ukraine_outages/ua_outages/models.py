@@ -20,11 +20,20 @@ def now_kyiv() -> datetime:
 
 def real_time(moment: datetime) -> datetime:
     """``moment``, or, for a wall time the clock skips (the spring change, 03:00–03:59 in Kyiv),
-    the moment it jumps (04:00). Schedules keep 03:00 and 03:30 on that day too."""
-    utc = moment.astimezone(UTC)
-    if utc.astimezone(moment.tzinfo).replace(tzinfo=None) == moment.replace(tzinfo=None):
+    the moment it jumps (04:00). Schedules keep 03:00 and 03:30 on that day too.
+
+    Assumes a gap of one hour that starts on the hour, as Kyiv's does. A naive time, or one at
+    the ends of the calendar, is returned as it is.
+    """
+    if moment.tzinfo is None:
         return moment
-    return moment.replace(minute=0, second=0, microsecond=0, fold=0).astimezone(UTC).astimezone(moment.tzinfo)
+    try:
+        utc = moment.astimezone(UTC)
+        if utc.astimezone(moment.tzinfo).replace(tzinfo=None) == moment.replace(tzinfo=None):
+            return moment
+        return moment.replace(minute=0, second=0, microsecond=0, fold=0).astimezone(UTC).astimezone(moment.tzinfo)
+    except OverflowError:  # year 1 or 9999 from a hostile source: dropped later by the day window
+        return moment
 
 
 def at(day: date, hour: int, minute: int = 0) -> datetime:

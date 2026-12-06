@@ -67,9 +67,10 @@ def parse_intervals(day: date, text: str) -> tuple[Outage, ...] | None:
         h1, m1, h2, m2 = int(h1), int(m1), int(h2), int(m2)
         if h1 > 24 or h2 > 24 or m1 > 59 or m2 > 59:
             return None
-        start, end = at(day, h1, m1), at(day, h2, m2)
-        if end <= start:
-            end += timedelta(days=1)
+        # Past midnight is decided on the clock as written: on the spring change day 03:00 and
+        # 04:00 are one moment (``at``), and "03:00-04:00" must not become a whole day.
+        end_day = day + timedelta(days=1) if (h2, m2) <= (h1, m1) else day
+        start, end = at(day, h1, m1), at(end_day, h2, m2)
         if end - start > timedelta(hours=24):
             return None
         outages.append(Outage(start, end))

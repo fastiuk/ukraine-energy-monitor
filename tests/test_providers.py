@@ -228,6 +228,9 @@ def test_chernivtsi():
     assert chernivtsi.parse(page.replace(title, '18.10.2026<a href="/shutdowns/?next">19.10.2026</a>'), kyiv(OCT18, 18)).day == OCT18
     with pytest.raises(SourceFormatError):
         chernivtsi.parse(page.replace(title, "<b>18.10.2026</b><span>19.10.2026</span>"), kyiv(OCT18, 18))
+    # Every date a link: not a page this parser knows (never "nothing published").
+    with pytest.raises(SourceFormatError):
+        chernivtsi.parse(page.replace(title, '<a href="/shutdowns/">18.10.2026</a><a href="?next">19.10.2026</a>'), kyiv(OCT18, 18))
 
 
 def test_chernivtsi_files_each_page_under_its_own_day():
