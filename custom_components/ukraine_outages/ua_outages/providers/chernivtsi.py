@@ -7,8 +7,11 @@
     <div id="inf1" data-id="1"><u>з</u><u>в</u>...48 cells...</div>      groups 1–12
 
 ``в`` — power off, ``з`` — on, ``мз`` — may be on. Until tomorrow is published ``?next`` serves
-today again, so the date in ``gsv_t`` decides which day a page is. Since November 2026 ``gsv_t``
-lists both days, the other one as a link: only the bold date is the page's own.
+today again, so the date in ``gsv_t`` decides which day a page is. Before tomorrow is published
+``gsv_t`` has today alone (``<div><b>24.11.2026</b></div>``); since November 2026 it lists both days
+once it is, the other one as a link. The page's own day is the one date outside a link; more than
+one such date is a page this parser does not know, and fails rather than file a grid under the
+wrong day.
 """
 
 from __future__ import annotations
@@ -28,16 +31,31 @@ _DATE_RE = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})")
 _TIME_RE = re.compile(r"станом на\s{0,3}(\d{1,2}):(\d{2})")
 
 
+def _own_dates(node: Node, *, linked: bool = False) -> set[tuple[str, str, str]]:
+    """The dates in ``node``'s text outside links (``<a>`` names the other day)."""
+    found: set[tuple[str, str, str]] = set()
+    for child in node.children:
+        if isinstance(child, str):
+            if not linked:
+                found.update(m.groups() for m in _DATE_RE.finditer(child))
+        else:
+            found |= _own_dates(child, linked=linked or child.tag == "a")
+    return found
+
+
 def parse(page: str, now: datetime) -> DaySchedule | None:
     root = parse_html(page)
     title = root.find(id="gsv_t")
     if title is None:
         fail("Chernivtsi: no gsv_t date block")
-    own = title.find("b") or title
-    if not (m := _DATE_RE.search(own.text())):
+    dates = _own_dates(title)
+    if not dates:
         return None
+    if len(dates) > 1:
+        fail("Chernivtsi: gsv_t has more than one date of its own")
+    dd, mm, yyyy = dates.pop()
     try:
-        day = date(int(m[3]), int(m[2]), int(m[1]))
+        day = date(int(yyyy), int(mm), int(dd))
     except ValueError:
         fail("Chernivtsi: invalid date")
 

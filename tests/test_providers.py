@@ -224,6 +224,26 @@ def test_chernivtsi():
     title = '<b>18.10.2026</b>'
     for markup in ('<a href="/shutdowns/">17.10.2026</a><b>18.10.2026</b>', '<b>18.10.2026</b><a href="/shutdowns/?next">19.10.2026</a>'):
         assert chernivtsi.parse(page.replace(title, markup), kyiv(OCT18, 18)).day == OCT18
+    # Without the bold too: the date outside the link is the page's own. Two such dates: fail.
+    assert chernivtsi.parse(page.replace(title, '18.10.2026<a href="/shutdowns/?next">19.10.2026</a>'), kyiv(OCT18, 18)).day == OCT18
+    with pytest.raises(SourceFormatError):
+        chernivtsi.parse(page.replace(title, "<b>18.10.2026</b><span>19.10.2026</span>"), kyiv(OCT18, 18))
+
+
+def test_chernivtsi_files_each_page_under_its_own_day():
+    # Since Nov 2026 both pages list both days: ?next must not land on today (#9).
+    page = fixture_text("chernivtsi.html")
+    title = "<b>18.10.2026</b>"
+    today = page.replace(title, '<b>18.10.2026</b><a href="/shutdowns/?next">19.10.2026</a>')
+    start = page.index('id="inf1"')
+    row = page[start : page.index(">", start) + 1] + "".join("<u>в</u>" if 16 <= i < 20 else "<u>з</u>" for i in range(48))
+    tomorrow = page[:start] + row + page[page.index("</div>", start) :]
+    tomorrow = tomorrow.replace(title, '<a href="/shutdowns/">18.10.2026</a><b>19.10.2026</b>')
+    http = RoutedHttp({"/shutdowns/": today, "/shutdowns/?next": tomorrow})
+    days = asyncio.run(chernivtsi.Chernivtsi().fetch(http, kyiv(OCT18, 18)))
+    assert sorted(days) == [OCT18, date(2026, 10, 19)]
+    assert days[OCT18].groups["1"] == ()
+    assert spans(days[date(2026, 10, 19)], "1") == [("08:00", "10:00", False)]
 
 
 def test_cherkasy():
