@@ -19,17 +19,32 @@ def parse_cells(cells):
 
 @pytest.mark.parametrize("kind", ["UNKNOWN", "", None, [], {}])
 def test_unknown_cell_type_is_not_power_on(kind):
-    with pytest.raises(SourceFormatError):
-        parse_cells([{"time_series_id": 22, "outage_queue_id": 14, "type": kind}])
+    schedule = parse_cells([{"time_series_id": 22, "outage_queue_id": 14, "type": kind}])
+    assert "1.1" not in schedule.groups and schedule.unknown["1.1"] == "Нерозпізнаний графік"
+    assert schedule.groups["1.2"] == ()  # the other groups still update
 
 
 def test_missing_cell_type_is_not_power_on():
-    with pytest.raises(SourceFormatError):
-        parse_cells([{"time_series_id": 22, "outage_queue_id": 14}])
+    schedule = parse_cells([{"time_series_id": 22, "outage_queue_id": 14}])
+    assert "1.1" in schedule.unknown and "1.1" not in schedule.groups
+
+
+def test_an_unknown_time_slot_of_a_gpv_queue_is_not_power_on():
+    schedule = parse_cells([{"time_series_id": 9999, "outage_queue_id": 14, "type": "OFF"}])
+    assert "1.1" in schedule.unknown and "1.1" not in schedule.groups
+
+
+def test_cells_of_queues_that_are_not_gpv_are_skipped():
+    # СГАВ and other queue types have ids missing from by-type/3: not ours, not an error.
+    schedule = parse_cells([
+        {"time_series_id": 22, "outage_queue_id": 9999, "type": "OFF"},
+        {"time_series_id": 22, "outage_queue_id": 14, "type": "OFF"},
+    ])
+    assert spans(schedule, "1.1") == [("10:30", "11:00", False)] and not schedule.unknown
 
 
 @pytest.mark.parametrize("key", ["time_series_id", "outage_queue_id"])
-@pytest.mark.parametrize("value", [None, 9999, [], {}, True])
+@pytest.mark.parametrize("value", [None, [], {}, True])
 def test_invalid_reference_is_not_power_on(key, value):
     cell = {"time_series_id": 22, "outage_queue_id": 14, "type": "OFF"}
     cell[key] = value
@@ -52,11 +67,11 @@ def test_malformed_cell_is_not_power_on(cell):
 
 
 def test_invalid_cell_does_not_leave_a_partial_schedule():
-    with pytest.raises(SourceFormatError):
-        parse_cells([
-            {"time_series_id": 22, "outage_queue_id": 14, "type": "OFF"},
-            {"time_series_id": 23, "outage_queue_id": 14, "type": "UNKNOWN"},
-        ])
+    schedule = parse_cells([
+        {"time_series_id": 22, "outage_queue_id": 14, "type": "OFF"},
+        {"time_series_id": 23, "outage_queue_id": 14, "type": "UNKNOWN"},
+    ])
+    assert "1.1" not in schedule.groups and "1.1" in schedule.unknown
 
 
 @pytest.mark.parametrize("kind, possible", [("OFF", False), ("SURE_OFF", False), ("PROBABLY_OFF", True)])

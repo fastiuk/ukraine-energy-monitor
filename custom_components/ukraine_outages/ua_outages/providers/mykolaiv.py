@@ -9,7 +9,10 @@
                                                       "type": "OFF"}, ...]}, ...]
 
 One item of ``active`` is one day (``from`` is Kyiv midnight in UTC). ``type`` is ``OFF`` or
-``SURE_OFF`` (no power), ``PROBABLY_OFF`` (may be none) or ``ENABLE``.
+``SURE_OFF`` (no power), ``PROBABLY_OFF`` (may be none) or ``ENABLE``. Cells of queues that are
+not ГПВ (``by-type/3`` lists those; СГАВ and others have their own ids) are not ours and are
+skipped. A ГПВ cell whose type or time slot is unknown makes its group unknown, never partly
+powered; the other groups still update. A malformed response fails.
 
 The group of an address: ``/api/addr/filii`` (districts) → ``/filii/{id}/ns`` → ``/ns/{id}/street``
 → ``/street/{id}/dom`` → ``/dom/{id}/outage-queue``, whole lists at each level.
@@ -67,24 +70,28 @@ def parse(queues: Any, series: Any, active: Any) -> dict[date, DaySchedule]:
         except (ValueError, OverflowError):
             fail("Mykolaiv: schedule has no valid 'from'")
         outages: dict[str, list[Outage]] = defaultdict(list)
+        unreadable: set[str] = set()
         for cell in _list(item.get("series"), "series"):
             if not isinstance(cell, dict):
                 fail("Mykolaiv: series cell is not an object")
-            kind = cell.get("type")
-            if not isinstance(kind, str) or (kind not in TYPES and kind != "ENABLE"):
-                fail("Mykolaiv: unknown series cell type")
             queue_id, slot_id = cell.get("outage_queue_id"), cell.get("time_series_id")
             if type(queue_id) is not int or type(slot_id) is not int:
                 fail("Mykolaiv: series cell has invalid queue or time slot id")
-            group, slot = groups.get(queue_id), slots.get(slot_id)
-            if group is None or slot is None:
-                fail("Mykolaiv: series cell refers to an unknown queue or time slot")
+            if (group := groups.get(queue_id)) is None:
+                continue  # a queue that is not ГПВ (СГАВ and the like): not the hourly schedule
+            kind, slot = cell.get("type"), slots.get(slot_id)
+            if slot is None or not isinstance(kind, str) or (kind not in TYPES and kind != "ENABLE"):
+                unreadable.add(group)  # this group's hours can't be read; the others can
+                continue
             if kind == "ENABLE":
                 continue
             (h1, m1), (h2, m2) = slot
             outages[group].append(Outage(at(day, h1, m1), at(day, h2, m2), TYPES[kind]))
+        names = sorted(set(groups.values()))
         schedules[day] = DaySchedule(
-            day, groups={g: merge_outages(outages.get(g, ())) for g in sorted(set(groups.values()))}
+            day,
+            groups={g: merge_outages(outages.get(g, ())) for g in names if g not in unreadable},
+            unknown={g: "Нерозпізнаний графік" for g in names if g in unreadable},
         )
     return dict(sorted(schedules.items()))
 

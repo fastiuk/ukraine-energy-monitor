@@ -11,9 +11,15 @@ public web preview ``https://t.me/s/<channel>`` shows the latest ~20 posts::
     Черга 1.2: 20-22
     Черга 6.1: 19:00-20:30, 22:00-24:00
 
-- The day is the one in «Укренерго" DD.MM.YYYY буде діяти / буде застосовано / внесено зміни».
+Since December 2026 the day comes first: «На 06.12.2026 за розпорядженням НЕК "Укренерго" внесено
+зміни до графіка … станом на 12:32 06.12.2026» (the second date is when it was entered).
+
+- The day is the one in «Укренерго" DD.MM.YYYY буде діяти / буде застосовано / внесено зміни», or
+  in «(На) DD.MM.YYYY за розпорядженням НЕК "Укренерго" буде діяти / внесено зміни».
 - Each post is the whole schedule for its day: groups it leaves out (as posts do since
   October 2026) have no outages. The newest post for a day wins.
+- «Черга 1.1: -» is a group without outages; «Черга 1.1:» with nothing after it is unknown.
+- A post that announces a day but has no readable «Черга» line: every group unknown.
 - «… DD.MM.YYYY застосування графіка … скасовано»: no outages that day.
 - Forecasts («Попередній прогноз …», «Прогнозовано …») are not schedules: skipped.
 """
@@ -42,12 +48,19 @@ MAX_LEAD = timedelta(days=3)
 _DAY_RE = re.compile(
     r"Укренерго\W{0,3}\s{0,3}(\d{2})\.(\d{2})\.(\d{4})\s{1,3}(буде|внесено|застосування)", re.IGNORECASE
 )
+#: Since December 2026: «На 06.12.2026 за розпорядженням НЕК "Укренерго" внесено зміни …».
+_DAY_FIRST_RE = re.compile(
+    r"(\d{2})\.(\d{2})\.(\d{4})\s{1,3}за\s{1,3}розпорядженням\s{1,3}НЕК\W{0,3}\s{0,3}Укренерго\W{0,3}\s{0,3}"
+    r"(буде|внесено|застосування)",
+    re.IGNORECASE,
+)
 _CANCELLED_RE = re.compile(r"застосування\s{1,3}графіка[^\n]{0,80}скасовано", re.IGNORECASE)
 _FORECAST_RE = re.compile(r"прогноз", re.IGNORECASE)
 _GROUP_MARK_RE = re.compile(r"[^\w]{0,12}Черга\s{1,3}([1-6])\s{0,2}[./]\s{0,2}([12])(?!\d)", re.IGNORECASE)
 _GROUP_BODY_RE = re.compile(r"\s{0,3}[:–—-]\s{0,3}(.{0,300})")
 _SPAN_RE = re.compile(r"(?<![\d:])(\d{1,2})(?::(\d{2}))?\s{0,3}[-–—]\s{0,3}(\d{1,2})(?::(\d{2}))?(?![\d:])")
-_NONE_RE = re.compile(r"\s{0,3}[-–—]?\s{0,3}")
+#: An explicit dash: no outages. Nothing at all is not the same: that group is unknown.
+_NONE_RE = re.compile(r"\s{0,3}[-–—]\s{0,3}")
 UNRECOGNISED = "Нерозпізнаний графік"
 
 
@@ -86,7 +99,7 @@ def _outages(day: date, text: str) -> tuple[Outage, ...] | None:
 def parse_post(lines: list[str], published: datetime) -> DaySchedule | None:
     """The schedule a post announces, or None if it announces none (news, forecasts)."""
     text = "\n".join(lines)
-    if (m := _DAY_RE.search(text)) is None or _FORECAST_RE.search(text):
+    if (m := _DAY_RE.search(text) or _DAY_FIRST_RE.search(text)) is None or _FORECAST_RE.search(text):
         return None
     try:
         day = date(int(m[3]), int(m[2]), int(m[1]))
@@ -113,6 +126,8 @@ def parse_post(lines: list[str], published: datetime) -> DaySchedule | None:
                 unknown.pop(group, None)
                 groups[group] = outages
         if not found_group:
+            # It announces a schedule, but no group line could be read: every group unknown (❔),
+            # never "nothing published", which once hid a broken parser for days.
             groups.clear()
             unknown = dict.fromkeys(GROUPS, UNRECOGNISED)
     return DaySchedule(day, published, groups, unknown)

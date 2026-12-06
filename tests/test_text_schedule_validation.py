@@ -119,3 +119,33 @@ def test_text_no_outages_requires_an_explicit_statement(strict):
     )
     assert sorted(unknown) == ["1.1", "1.2"]
     assert groups == dict.fromkeys(["2.1", "2.2", "3.1", "3.2", "4.1", "4.2", "5.1", "5.2", "6.1"], ())
+
+
+LIVE_HEAD = [  # the channels' format since December 2026: the day first, then «станом на» when entered
+    'На 06.12.2026 за розпорядженням НЕК "Укренерго" внесено зміни до графіка погодинних відключень (ГПВ) '
+    "станом на 12:32  06.12.2026:",
+    "",
+]
+
+
+def test_kirovohrad_reads_the_day_first_format():
+    published = kyiv(date(2026, 12, 6), 12, 32)
+    lines = [*LIVE_HEAD, "Черга 1.1: 07-08, 14-16, 22-24", "Черга 1.2: 14-16, 18-20", "Черга 2.1: 18-20"]
+    schedule = kirovohrad.parse_post(lines, published)
+    assert schedule is not None and schedule.day == date(2026, 12, 6)
+    assert spans(schedule, "1.1") == [("07:00", "08:00", False), ("14:00", "16:00", False), ("22:00", "24:00", False)]
+    assert spans(schedule, "3.1") == []  # left out: no outages
+    other = ['06.12.2026 за розпорядженням НЕК "Укренерго" буде діяти наступний графік:', "Черга 1.1: 10-12"]
+    assert kirovohrad.parse_post(other, published).day == date(2026, 12, 6)
+
+
+@pytest.mark.parametrize("line, outages, unknown", [
+    ("Черга 1.1: -", (), False),
+    ("Черга 1.1: –", (), False),
+    ("Черга 1.1:", None, True),
+    ("Черга 1.1 –", None, True),
+])
+def test_kirovohrad_only_a_dash_means_no_outages(line, outages, unknown):
+    schedule = kirovohrad.parse_post([*LIVE_HEAD, line], kyiv(date(2026, 12, 6), 12))
+    assert ("1.1" in schedule.unknown) is unknown
+    assert schedule.groups.get("1.1") == outages

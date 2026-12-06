@@ -30,7 +30,7 @@ from typing import Any
 from ..http import Fetcher
 from ..models import KYIV, DaySchedule, Outage
 from ._address import clean_label, entries, normalize_group, numeric_id, pick, require_id, search_term
-from ._text import INTERVAL_RE, html_lines, parse_intervals
+from ._text import INTERVAL_RE, _TIME_RE, html_lines, parse_intervals
 from .base import AddressLookup, Choice, Kind, Provider, Resolution, Step, fail, url_on_host
 
 log = logging.getLogger(__name__)
@@ -52,7 +52,6 @@ _POWER_ON_RE = re.compile(
     r"електроенергія\s{1,3}є\b|відключень\s{1,3}(?:немає|не\s{1,3}(?:буде|заплановано|передбачено|планується))\b",
     re.IGNORECASE,
 )
-_TIME_RE = re.compile(r"(?<!\d)\d{1,2}[:.]\d{2}(?!\d)")
 
 
 def _outages(day: date, sentence: str) -> tuple[Outage, ...] | None:
