@@ -18,10 +18,20 @@ def now_kyiv() -> datetime:
     return datetime.now(KYIV)
 
 
+def real_time(moment: datetime) -> datetime:
+    """``moment``, or, for a wall time the clock skips (the spring change, 03:00–03:59 in Kyiv),
+    the moment it jumps (04:00). Schedules keep 03:00 and 03:30 on that day too."""
+    utc = moment.astimezone(UTC)
+    if utc.astimezone(moment.tzinfo).replace(tzinfo=None) == moment.replace(tzinfo=None):
+        return moment
+    return moment.replace(minute=0, second=0, microsecond=0, fold=0).astimezone(UTC).astimezone(moment.tzinfo)
+
+
 def at(day: date, hour: int, minute: int = 0) -> datetime:
-    """Kyiv wall-clock time on ``day``; hour 24 (how schedules write midnight) is the next day."""
+    """Kyiv wall-clock time on ``day``; hour 24 (how schedules write midnight) is the next day.
+    A time the spring change skips is the moment of the change (``real_time``)."""
     extra_days, hour = divmod(hour, 24)
-    return datetime.combine(day + timedelta(days=extra_days), time(hour, minute), KYIV)
+    return real_time(datetime.combine(day + timedelta(days=extra_days), time(hour, minute), KYIV))
 
 
 def at_minute(day: date, minutes: int) -> datetime:
@@ -37,8 +47,9 @@ class Outage:
     ``possible`` marks an outage the schedule only says may happen (grey or yellow cells,
     "можливе відключення").
 
-    Endpoints in a skipped wall-clock hour raise ``ValueError``: the source must give
-    real times rather than leave us to invent how its interval crosses the clock change.
+    An endpoint in the hour the spring change skips is the moment of the change (``real_time``):
+    "02:00–03:00" ends when the clock jumps, "03:00–03:30" lasts nothing (``merge_outages`` drops
+    it). Kept as written, 03:30 would come back as 04:30 from storage and read as a change.
     """
 
     start: datetime
@@ -46,10 +57,8 @@ class Outage:
     possible: bool = False
 
     def __post_init__(self) -> None:
-        for moment in (self.start, self.end):
-            restored = moment.astimezone(UTC).astimezone(moment.tzinfo)
-            if restored.replace(tzinfo=None) != moment.replace(tzinfo=None):
-                raise ValueError(f"nonexistent outage endpoint: {moment.isoformat()}")
+        object.__setattr__(self, "start", real_time(self.start))
+        object.__setattr__(self, "end", real_time(self.end))
 
     def _instant_key(self) -> tuple[datetime, datetime, bool]:
         # Datetimes sharing a ZoneInfo compare by wall time and ignore ``fold``.
@@ -108,7 +117,8 @@ def merge_outages(outages: Iterable[Outage]) -> tuple[Outage, ...]:
     A definite outage wins over a possible one: the possible one keeps only the time
     outside definite outages.
     """
-    outages = list(outages)
+    # Zero-length ones (the hour the spring change skips) are no outage.
+    outages = [o for o in outages if o.end.astimezone(UTC) != o.start.astimezone(UTC)]
     definite = _join(o for o in outages if not o.possible)
     possible = [p for o in _join(o for o in outages if o.possible) for p in _cut(o, definite)]
     return tuple(sorted(definite + possible))
@@ -125,8 +135,8 @@ class Slot(StrEnum):
 def outages_from_slots(day: date, slots: Sequence[Slot], *, minutes: int = 30) -> tuple[Outage, ...]:
     """Outages from consecutive cells of ``minutes`` each, starting at midnight of ``day``.
 
-    Raises ``ValueError`` when an outage run starts or ends in a skipped wall-clock hour.
-    Equal cells are joined first, so a run with real endpoints can span that hour.
+    On the spring change day the cells of the skipped hour last nothing: a run that only covers
+    them is dropped, one across it ends or starts when the clock jumps (``real_time``).
     """
     outages = []
     start_index = 0

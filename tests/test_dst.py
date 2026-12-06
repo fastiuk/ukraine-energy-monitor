@@ -40,17 +40,38 @@ def test_outage_can_end_at_an_earlier_wall_time_after_clocks_go_back():
     assert outage.duration == timedelta(minutes=30)
 
 
-@pytest.mark.parametrize("start,end", [(3, 5), (2, 3)])
-def test_nonexistent_interval_endpoints_are_rejected(start, end):
-    with pytest.raises(ValueError, match="nonexistent outage endpoint"):
-        Outage(at(SPRING, start), at(SPRING, end))
+SWITCH = datetime(2026, 3, 29, 1, 0, tzinfo=UTC)  # 03:00 EET is 04:00 EEST
+
+
+@pytest.mark.parametrize("start,end,instants_,hours", [
+    ((2, 0), (3, 0), (datetime(2026, 3, 29, 0, 0, tzinfo=UTC), SWITCH), 1),
+    ((3, 0), (5, 0), (SWITCH, datetime(2026, 3, 29, 2, 0, tzinfo=UTC)), 1),
+    ((1, 0), (3, 30), (datetime(2026, 3, 28, 23, 0, tzinfo=UTC), SWITCH), 2),
+])
+def test_endpoints_in_the_skipped_hour_are_the_moment_of_the_change(start, end, instants_, hours):
+    outage = Outage(at(SPRING, *start), at(SPRING, *end))
+    assert (outage.start.astimezone(UTC), outage.end.astimezone(UTC)) == instants_
+    assert outage.duration == timedelta(hours=hours)
+    # Built from a wall time directly (as some providers do), it is the same.
+    raw = datetime(2026, 3, 29, *end, tzinfo=KYIV)
+    assert Outage(at(SPRING, *start), raw) == outage
 
 
 @pytest.mark.parametrize("indices", [[6], [7], [6, 7]])
 def test_slots_in_skipped_hour_do_not_become_phantom_or_negative_outages(indices):
     slots = [Slot.OFF if i in indices else Slot.ON for i in range(48)]
-    with pytest.raises(ValueError, match="nonexistent outage endpoint"):
-        outages_from_slots(SPRING, slots)
+    assert outages_from_slots(SPRING, slots) == ()
+
+
+def test_an_ordinary_spring_schedule_parses_and_survives_storage_unchanged():
+    # "до 03:00" and "03:30" are ordinary on that day: no error, and no false change after a restart.
+    s = DaySchedule(SPRING, groups={
+        "1.1": merge_outages([Outage(at(SPRING, 0), at(SPRING, 3))]),
+        "1.2": merge_outages([Outage(at(SPRING, 3, 30), at(SPRING, 6)), Outage(at(SPRING, 22), at(SPRING, 24))]),
+    })  # fmt: skip
+    again = DaySchedule.from_dict(s.to_dict())
+    assert again == s and diff_schedules({SPRING: s}, {SPRING: again}) == []
+    assert s.groups["1.1"][0].duration == timedelta(hours=3)
 
 
 @pytest.mark.parametrize("slot", [Slot.OFF, Slot.MAYBE])
