@@ -28,7 +28,7 @@ from ..http import Fetcher
 from ..models import EMERGENCY, KYIV, DaySchedule, Outage, Slot, outages_from_slots
 from ._address import MAX_ENTRIES, clean_label, numeric_id, pick, require_id
 from ._html import Node, parse_html
-from .base import AddressLookup, Choice, Kind, NotApplied, Provider, Resolution, Step, fail
+from .base import AddressLookup, Choice, Kind, NotApplied, Provider, Resolution, SearchUnavailable, Step, fail
 
 URL = "https://www.ztoe.com.ua/unhooking-search.php"
 COLORS = {"#ffffff": Slot.ON, "#ff3333": Slot.OFF}
@@ -133,6 +133,14 @@ def parse_select(page: str, name: str) -> list[Choice]:
     return choices
 
 
+def chosen(page: str, name: str) -> str | None:
+    """The option of ``<select name=…>`` the page shows as chosen, if any."""
+    select = next((s for s in parse_html(page).find_all("select") if s.attrs.get("name") == name), None)
+    if select is None:
+        return None
+    return next((o.attrs.get("value") for o in select.find_all("option") if "selected" in o.attrs), None)
+
+
 def parse_street(page: str) -> dict[str, dict[str, Counter[str]]]:
     """House → household / other consumers → queues ("4.1", or the note when it is not a queue)."""
     houses: dict[str, dict[str, Counter[str]]] = defaultdict(lambda: defaultdict(Counter))
@@ -181,16 +189,26 @@ class ZhytomyrLookup(AddressLookup):
 
     async def options(self, http: Fetcher, path: Sequence[str], query: str) -> list[Choice]:
         page = await self._page(http, path)
+        self._check_answered(page, path)
         if len(path) == 3:
             if not (houses := parse_street(page)) and _not_applied(parse_html(page)):
                 raise NotApplied("Zhytomyr: no address search while hourly schedules do not apply")
             return pick((Choice(h, h) for h in houses), query)
         return pick(parse_select(page, _SELECTS[len(path)]), query)
 
+    @staticmethod
+    def _check_answered(page: str, path: Sequence[str]) -> None:
+        """The page shows what was asked as chosen; since 25.11.2026 the site may answer the same
+        page whatever is asked (its search does not work), and that is not "nothing found"."""
+        if path and not _not_applied(parse_html(page)) and chosen(page, _SELECTS[0]) != path[0]:
+            raise SearchUnavailable("Zhytomyr: the site's address search does not answer (same page for any district)")
+
     async def resolve(self, http: Fetcher, path: Sequence[str]) -> Resolution:
         if len(path) != len(self.steps):
             raise ValueError("incomplete address")
-        kinds = parse_street(await self._page(http, path[:3])).get(path[3])
+        page = await self._page(http, path[:3])
+        self._check_answered(page, path[:3])
+        kinds = parse_street(page).get(path[3])
         if kinds is None:
             raise ValueError("no such house")
         return resolution(kinds)

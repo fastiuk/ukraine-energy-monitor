@@ -22,6 +22,11 @@ class SourceFormatError(FetchError):
     """The source answered, but not in the format we parse."""
 
 
+class SearchUnavailable(FetchError):
+    """The operator's address search does not answer what was asked (Zhytomyr since 25.11.2026:
+    the same page whatever is chosen). Not "nothing found": the person should pick from the list."""
+
+
 class NotApplied(FetchError):
     """The operator says hourly schedules do not apply now and shows nothing to read in their place
     (e.g. its address search is gone until they do)."""

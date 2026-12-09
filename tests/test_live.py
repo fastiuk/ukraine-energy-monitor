@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from ua_outages import AddressSource, Fetcher, NotApplied, SourceBlocked, now_kyiv, operator
+from ua_outages import AddressSource, Fetcher, NotApplied, SearchUnavailable, SourceBlocked, now_kyiv, operator
 from ua_outages.http import new_session
 from ua_outages.registry import OPERATORS, available_operators
 from ua_outages.status import RETRY_AFTER, cell  # cell: directory labels as plain text in the summary
@@ -39,7 +39,7 @@ ADDRESSES = {
     "dtek-kem": ["Хрещатик", "1"],
     "dtek-dnem": ["Дніпро", "Шевченка", "1"],
     "cek": ["Дніпровське", "Набережна", "1"],
-    "lviv-oe": ["Львів", "Ринок", "1"],  # the city hall
+    "lviv-oe": ["Львів", "Ринок", "21"],  # "Ринок, 1" left LOE's directory in Dec 2026
     "mykolaiv-oe": ["Миколаївський", "Миколаїв", "Шевченка", "1"],
     "poltava-oe": ["Полтавська об", "Полтава", "Соборності", "10"],
     "zhytomyr-oe": ["Житомирський", "Житомир", "Київська", "5"],
@@ -87,6 +87,11 @@ def test_address_lookup(operator_id):
         path, resolution, schedules = twice(search)
     except NotApplied as err:
         pytest.skip(f"the operator shows no address search while schedules do not apply: {err}")
+    except SearchUnavailable as err:
+        # The operator's own search is broken (Zhytomyr since 25.11.2026): people get told so and
+        # pick from the list. Said in the job summary, so it is not forgotten.
+        _summary(f"- **{operator_id}** адреса: пошук на сайті оператора не працює ({err})")
+        pytest.skip(f"the operator's address search does not work: {err}")
     address = ", ".join(c.label for c in path)
     # Some operators show an address's group only while schedules apply: they say why.
     assert resolution.groups or resolution.reason, f"{operator_id}: {address} is in no group ({resolution.other})"

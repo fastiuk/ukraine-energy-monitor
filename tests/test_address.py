@@ -29,6 +29,7 @@ from ua_outages.providers.khmelnytskyi import KhmelnytskyiLookup, houses, resolu
 from ua_outages.providers.loe import LoeLookup, parse_cities
 from ua_outages.providers.mykolaiv import MykolaivLookup
 from ua_outages.providers.poltava import PoltavaLookup
+from ua_outages.providers.base import SearchUnavailable
 from ua_outages.providers.zhytomyr import ZhytomyrLookup
 
 OCT17 = date(2026, 10, 17)
@@ -265,6 +266,16 @@ def test_zhytomyr_lookup():
     thirteen = run(lookup.resolve(http, [*street, "13"]))
     assert thirteen.groups == () and thirteen.other == ("не вимикається",)
     assert run(lookup.resolve(http, [*street, "86"])).groups == ("5.2",)  # businesses only
+
+    # Since 25.11.2026 the site answers the same page whatever is asked: "search does not work",
+    # never "nothing found" (which reads as a typo).
+    blank = page.decode("cp1251").replace(' selected="1"', "").encode("cp1251")
+    broken = FakeHttp({"/unhooking-search.php": blank})
+    assert Choice("7", "Житомирський") in run(lookup.options(broken, [], ""))  # the first list is still there
+    with pytest.raises(SearchUnavailable):
+        run(lookup.options(broken, ["7"], "Житомир"))
+    with pytest.raises(SearchUnavailable):
+        run(lookup.resolve(broken, [*street, "9"]))
 
 
 KHMELNYTSKYI_WORKBOOKS = {
