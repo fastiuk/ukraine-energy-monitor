@@ -889,6 +889,14 @@ def test_zakarpattia_day_is_read_from_the_title():
         zakarpattia.parse_image(zakarpattia_png(smudge))
 
 
+def test_zakarpattia_touching_digits_in_the_title():
+    # «на 14.12.2026р.»: no blank column between the "1" and the "4" (14.12.2026; the 14th of any month).
+    s = zakarpattia_day((FIXTURES / "zakarpattia_2026-12-14.png").read_bytes())
+    assert s.day == date(2026, 12, 14) and sorted(s.groups) == sorted(STANDARD_GROUPS) and not s.unknown
+    assert spans(s, "1.1") == [("09:00", "11:30", False), ("15:00", "16:30", False), ("20:00", "22:00", False)]
+    assert spans(s, "4.1") == [("14:30", "18:00", False), ("22:30", "24:00", False)]
+
+
 def test_zakarpattia_unknown_colour():
     grey = lambda image, draw: draw.rectangle((210, 200, 270, 215), fill=(128, 128, 128))  # noqa: E731
     s = zakarpattia_day(zakarpattia_png(grey))  # 00:00–01:00 of 2.1

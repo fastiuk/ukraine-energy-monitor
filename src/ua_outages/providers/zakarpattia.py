@@ -238,16 +238,34 @@ def _glyphs(strip: Image.Image) -> list[Glyph]:
     return glyphs
 
 
+def _trimmed(pixels: Image.Image) -> Glyph:
+    """``pixels`` cropped to their ink, as ``_glyphs`` crops a glyph on its own."""
+    box = pixels.point(lambda v: 255 if v < INK_LEVEL else 0).getbbox() or (0, 0, pixels.width, pixels.height)
+    return Glyph(box[2] - box[0], box[3] - box[1], pixels.crop(box))
+
+
 def _split(glyph: Glyph, digit_width: int) -> list[Glyph]:
-    """Two touching digits ("11" in bold) as two glyphs, cut at the column with the least ink."""
-    if not 1.7 * digit_width <= glyph.width <= 2.4 * digit_width:
+    """Two touching digits ("11" in bold, "14" in the title) as two glyphs.
+
+    They are cut between the two columns whose inked pixels touch least, side by side, then
+    the column with less ink: "14" has no blank column between the digits, but no pixel of
+    the "1" is beside one of the "4" either.
+    """
+    if not 1.7 * digit_width <= glyph.width <= 2.7 * digit_width:
         return [glyph]
+    width, height = glyph.width, glyph.height
     ink = glyph.pixels.point(lambda v: 1 if v < INK_LEVEL else 0).tobytes()
-    third = glyph.width // 3
-    cut = min(range(third, glyph.width - third), key=lambda x: sum(ink[x :: glyph.width]))
+    column = [sum(ink[x::width]) for x in range(width)]
+
+    def cost(x: int) -> tuple[int, int]:  # a cut between the columns x - 1 and x
+        touching = sum(ink[y * width + x - 1] & ink[y * width + x] for y in range(height))
+        return touching, column[x - 1] + column[x]
+
+    third = width // 3
+    cut = min(range(third, width - third + 1), key=cost)
     return [
-        Glyph(cut, glyph.height, glyph.pixels.crop((0, 0, cut, glyph.height))),
-        Glyph(glyph.width - cut, glyph.height, glyph.pixels.crop((cut, 0, glyph.width, glyph.height))),
+        _trimmed(glyph.pixels.crop((0, 0, cut, height))),
+        _trimmed(glyph.pixels.crop((cut, 0, width, height))),
     ]
 
 
