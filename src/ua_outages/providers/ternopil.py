@@ -13,6 +13,10 @@ group. ``"0"`` — power on, ``"1"`` — off, ``"10"`` — maybe off; ``hydra:me
 when nothing is published. Archive records may carry arbitrary HTML in other fields: only
 ``dataJson`` is read.
 
+Since 11.12.2026 the southern districts (Борщів, Чортків, Гусятин, Теребовля) have queues of their
+own, "1.1#Пд", in the directory and in ``dataJson``. Their hours are not those of "1.1": the
+suffix is part of the name and is kept (``queue``).
+
 The address directory: ``/pw_cities?name=`` and ``/pw_streets?city.id=&name=`` search by
 substring, ``/pw-accounts/building-names?cityId=&streetId=`` lists buildings with ``chergGpv``.
 """
@@ -38,6 +42,19 @@ MAX_DAYS = 10
 MAX_GROUPS = 20
 #: "<cityId>/<streetId>/<building name>"; building names may hold a slash ("33/38").
 _ADDRESS_RE = re.compile(r"([0-9]{1,9})/([0-9]{1,9})/([^\x00-\x1f\x7f]{1,30})")
+
+
+#: "1.1#Пд": a queue of the southern districts.
+_SUFFIXED_RE = re.compile(r"([^#]{1,12})#\s{0,3}([^\W\d_]{1,8})\s{0,3}")
+
+
+def queue(value: Any) -> str | None:
+    """ "1.1" or "1.1#Пд", as the operator names them; anything else is not a queue."""
+    if (group := normalize_group(value)) is not None:
+        return group
+    if isinstance(value, str) and (m := _SUFFIXED_RE.fullmatch(value)) and (group := normalize_group(m[1])):
+        return f"{group}#{m[2]}"
+    return None
 
 
 def address_key(city: str, street: str, building: str) -> str | None:
@@ -84,12 +101,15 @@ def parse(payload: Any) -> dict[date, DaySchedule]:
         groups: dict[str, tuple[Outage, ...]] = {}
         unknown: dict[str, str] = {}
         for key, value in data.items():
-            if (group := normalize_group(key)) is None:
+            if (group := queue(key)) is None:
                 continue
             if (outages := _outages(day, value)) is None:
                 unknown[group] = "Нерозпізнаний графік"
             else:
                 groups[group] = outages
+        if data and not groups and not unknown:
+            # A published day whose queues have names we don't know is not a day without outages.
+            fail(f"Ternopil: unknown queue {str(next(iter(data)))[:20]!r}")
         schedule = DaySchedule(day, _datetime(member.get("dateCreate")), groups, unknown)
         previous = schedules.get(day)
         if previous is None or (schedule.updated_at or start) >= (previous.updated_at or start):
@@ -194,7 +214,7 @@ class TernopilLookup(AddressLookup):
         groups = []
         other = []
         for value, _ in values.most_common():
-            if (group := normalize_group(value)) and group not in groups:
+            if (group := queue(value)) and group not in groups:
                 groups.append(group)
             elif not group:
                 other.append(value)

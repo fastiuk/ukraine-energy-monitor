@@ -65,7 +65,7 @@ def card_data(coordinator: OutageCoordinator) -> dict[str, Any]:
             {
                 "date": day.isoformat(),
                 # A group the operator no longer has (renumbered) has no schedule, whatever the day.
-                "published": schedule is not None and group in op.groups,
+                "published": schedule is not None and group in op.groups and schedule.mentions(group),
                 "outages": [
                     {"from": _minutes(o.start, midnight), "to": _minutes(o.end, midnight), "possible": o.possible}
                     for o in (schedule.outages(group) if schedule else ())

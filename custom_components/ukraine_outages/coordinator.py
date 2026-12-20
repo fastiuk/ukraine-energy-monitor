@@ -186,6 +186,12 @@ class OutageCoordinator(DataUpdateCoordinator[dict[date, DaySchedule]]):
             data={"entry_id": entry.entry_id},
         )
 
+    def hours_unknown(self, day: date) -> bool:
+        """The day is published, but not with this group's hours: left out, unreadable, or replaced
+        by emergency outages. No known outage then does not mean there is power."""
+        schedule = (self.data or {}).get(day)
+        return schedule is not None and self.group not in schedule.groups
+
     @property
     def schedules(self) -> list[DaySchedule]:
         return [self.data[day] for day in sorted(self.data)] if self.data else []

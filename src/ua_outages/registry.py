@@ -191,6 +191,9 @@ OPERATORS: tuple[Operator, ...] = (
     Operator(
         "ternopil-oe", "Тернопільобленерго", "ternopilska", "https://poweron.toe.com.ua",
         sources=(Ternopil(),),
+        # Since 11.12.2026 the southern districts have queues of their own, with other hours. Not
+        # ``renumbered``: the plain ones stand, and an address says which of them it is in.
+        groups=STANDARD_GROUPS + tuple(f"{g}#Пд" for g in STANDARD_GROUPS),
         lookup=TernopilLookup(),
         note="Тернопільобленерго показує графік лише для конкретної адреси, тож бот підписує "
         "за адресою: знайдіть свій будинок, і бот стежитиме за чергою цієї адреси.",

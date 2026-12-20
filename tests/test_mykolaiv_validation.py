@@ -94,3 +94,16 @@ def test_malformed_active_entry_is_not_unpublished():
         mykolaiv.parse(
             fixture_json("mykolaiv_queues.json"), fixture_json("mykolaiv_series.json"), [None]
         )
+
+
+def test_possible_outage_gives_way_to_any_other_cell_of_its_slot():
+    # Since 17.12.2026 most hours are POSSIBLE_OUTAGE («Відключення можливе» in the site's legend).
+    def cell(slot, kind):
+        return {"time_series_id": slot, "outage_queue_id": 14, "type": kind}
+
+    schedule = parse_cells([
+        cell(22, "POSSIBLE_OUTAGE"), cell(23, "POSSIBLE_OUTAGE"), cell(23, "OFF"),
+        cell(24, "ENABLE"), cell(24, "POSSIBLE_OUTAGE"),
+    ])  # fmt: skip
+    assert spans(schedule, "1.1") == [("10:30", "11:00", True), ("11:00", "11:30", False)]
+    assert not schedule.unknown and schedule.groups["1.2"] == ()

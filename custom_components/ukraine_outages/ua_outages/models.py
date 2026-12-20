@@ -243,8 +243,9 @@ class DaySchedule:
 
 
 def group_sort_key(group: str) -> tuple[int, ...]:
-    """Sort "2.1" before "10.1" and "1" before "12"."""
+    """Sort "2.1" before "10.1", "1" before "12", and "1.1#Пд" right after "1.1"."""
+    number, _, suffix = group.partition("#")
     try:
-        return tuple(int(part) for part in group.split("."))
+        return (*(int(part) for part in number.split(".")), *map(ord, suffix))
     except ValueError:
         return (1 << 30,)

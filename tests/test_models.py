@@ -69,3 +69,4 @@ def test_with_missing_from_keeps_dropped_groups():
 def test_group_sort_key():
     assert sorted(["10.1", "2.1", "1.2", "1.1"], key=group_sort_key) == ["1.1", "1.2", "2.1", "10.1"]
     assert sorted(["12", "2", "1"], key=group_sort_key) == ["1", "2", "12"]
+    assert sorted(["1.2", "1.1#Пд", "10.1", "1.1"], key=group_sort_key) == ["1.1", "1.1#Пд", "1.2", "10.1"]

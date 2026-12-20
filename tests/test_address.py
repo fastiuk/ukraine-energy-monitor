@@ -457,6 +457,32 @@ def test_ternopil_schedule():
             ternopil.parse(hostile)
 
 
+def test_ternopil_queues_of_the_southern_districts_are_queues_of_their_own():
+    # Since 11.12.2026 (#19): "1.1#Пд" has other hours than "1.1"; dropping it read as power all day.
+    buildings = json.dumps({"buildingNames": [
+        {"buildingName": "1", "chergGpv": "1.1#Пд"}, {"buildingName": "2", "chergGpv": "1.1"},
+        {"buildingName": "3", "chergGpv": "Не входить"},
+    ]})  # fmt: skip
+    lookup, http = operator("ternopil-oe").lookup, ternopil_http(**{"/pw-accounts/building-names": buildings})
+    assert run(lookup.resolve(http, ["1032", "10035", "1"])).groups == ("1.1#Пд",)
+    assert run(lookup.resolve(http, ["1032", "10035", "2"])).groups == ("1.1",)
+    assert run(lookup.resolve(http, ["1032", "10035", "3"])).other == ("Не входить",)
+    assert {"1.1", "1.1#Пд", "6.2#Пд"} <= set(operator("ternopil-oe").groups)
+
+    payload = json.loads(address_fixture("ternopil_gpv.json"))
+    data = payload["hydra:member"][0]["dataJson"]
+    data["3.2#Пд"] = data.pop("3.2")
+    schedule = ternopil.parse(payload)[OCT17]
+    assert list(schedule.groups) == ["3.2#Пд"] and spans(schedule, "3.2#Пд")[1] == ("20:00", "22:00", False)
+    # A name nobody has seen yet is a failure of the source, never a day without outages.
+    data["новa черга"] = data.pop("3.2#Пд")
+    with pytest.raises(SourceFormatError):
+        ternopil.parse(payload)
+    assert [ternopil.queue(v) for v in ("4,2", " 4.2#Пд ", "4.2#", "#Пд", "4.2#<b>", "4.2#Пд#Пд", None)] == [
+        "4.2", "4.2#Пд", None, None, None, None, None,
+    ]  # fmt: skip
+
+
 def test_ternopil_fetches_one_address_like_the_site():
     source, http = operator("ternopil-oe").sources[0], ternopil_http()
     schedules = run(source.fetch_address(http, kyiv(date(2026, 10, 18), 9), "1032/10035/2-А"))

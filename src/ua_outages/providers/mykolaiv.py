@@ -9,7 +9,9 @@
                                                       "type": "OFF"}, ...]}, ...]
 
 One item of ``active`` is one day (``from`` is Kyiv midnight in UTC). ``type`` is ``OFF`` or
-``SURE_OFF`` (no power), ``PROBABLY_OFF`` (may be none) or ``ENABLE``. Cells of queues that are
+``SURE_OFF`` (no power), ``PROBABLY_OFF`` (may be none) or ``ENABLE``; since 17.12.2026 also
+``POSSIBLE_OUTAGE``, «Відключення можливе» in the site's legend, for most other hours. As on the
+site, it counts only where the slot has no cell of another type. Cells of queues that are
 not ГПВ (``by-type/3`` lists those; СГАВ and others have their own ids) are not ours and are
 skipped. A ГПВ cell whose type or time slot is unknown makes its group unknown, never partly
 powered; the other groups still update. A malformed response fails.
@@ -35,7 +37,9 @@ BASE_URL = "https://off.energy.mk.ua/api"
 MAX_ITEMS = 5000
 _TIME_RE = re.compile(r"(\d{2}):(\d{2})(?::\d{2})?")
 _GROUP_RE = re.compile(r"\d\.\d")
-TYPES = {"OFF": False, "SURE_OFF": False, "PROBABLY_OFF": True}
+TYPES = {"OFF": False, "SURE_OFF": False, "PROBABLY_OFF": True, "POSSIBLE_OUTAGE": True}
+#: Gives way to any other cell of the same queue and slot.
+WEAK = "POSSIBLE_OUTAGE"
 
 
 def _list(value: Any, what: str) -> list[Any]:
@@ -71,6 +75,8 @@ def parse(queues: Any, series: Any, active: Any) -> dict[date, DaySchedule]:
             fail("Mykolaiv: schedule has no valid 'from'")
         outages: dict[str, list[Outage]] = defaultdict(list)
         unreadable: set[str] = set()
+        taken: set[tuple[str, int]] = set()
+        weak: list[tuple[str, int]] = []
         for cell in _list(item.get("series"), "series"):
             if not isinstance(cell, dict):
                 fail("Mykolaiv: series cell is not an object")
@@ -83,10 +89,18 @@ def parse(queues: Any, series: Any, active: Any) -> dict[date, DaySchedule]:
             if slot is None or not isinstance(kind, str) or (kind not in TYPES and kind != "ENABLE"):
                 unreadable.add(group)  # this group's hours can't be read; the others can
                 continue
+            if kind == WEAK:
+                weak.append((group, slot_id))
+                continue
+            taken.add((group, slot_id))
             if kind == "ENABLE":
                 continue
             (h1, m1), (h2, m2) = slot
             outages[group].append(Outage(at(day, h1, m1), at(day, h2, m2), TYPES[kind]))
+        for group, slot_id in weak:
+            if (group, slot_id) not in taken:
+                (h1, m1), (h2, m2) = slots[slot_id]
+                outages[group].append(Outage(at(day, h1, m1), at(day, h2, m2), TYPES[WEAK]))
         names = sorted(set(groups.values()))
         schedules[day] = DaySchedule(
             day,

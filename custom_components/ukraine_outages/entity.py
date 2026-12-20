@@ -45,7 +45,8 @@ def fmt_outage(outage: Outage, day: date) -> str:
 
 
 def day_outages(schedule: DaySchedule | None, group: str, *, possible: bool) -> list[str] | None:
-    """A day's definite (or possible) outages as text; ``None`` if the day is not published."""
-    if schedule is None:
+    """A day's definite (or possible) outages as text; ``None`` if the day is not
+    published, or not with this group's hours."""
+    if schedule is None or group not in schedule.groups:
         return None
     return [fmt_outage(o, schedule.day) for o in schedule.outages(group) if o.possible == possible]

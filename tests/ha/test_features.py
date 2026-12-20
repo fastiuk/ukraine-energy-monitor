@@ -274,3 +274,37 @@ async def test_a_group_the_operator_no_longer_has_is_unavailable_and_reported(ky
     # Never "power on" for a group with no schedule at all: not on the card either.
     assert hass.states.get(entity_id(hass, "binary_sensor", "outage", "dtek-dnem:4.2")).state == "unavailable"
     assert not card_data(entry.runtime_data)["days"][0]["published"]
+
+
+async def test_an_address_moved_to_a_southern_queue_is_followed(kyiv_hass, freezer, mock_fetch) -> None:
+    hass = kyiv_hass  # Ternopil, 11.12.2026 (#19): "1.1" → "1.1#Пд"
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Тернопіль, вул. Руська, 1 · черга 1.1",
+        data={CONF_OPERATOR: "ternopil-oe", CONF_GROUP: "1.1", CONF_ADDRESS: "1032/10035/1", CONF_ADDRESS_LABEL: "Тернопіль, вул. Руська, 1"},
+        unique_id="ternopil-oe:1032/10035/1",
+    )  # fmt: skip
+    mock_fetch.return_value = {DAY: DaySchedule(DAY, None, {"1.1#Пд": (Outage(kyiv(10), kyiv(12)),)})}
+    freezer.move_to(kyiv(10, 30))
+    await _setup(hass, entry)
+    assert entry.data[CONF_GROUP] == "1.1#Пд"
+    assert hass.states.get(entity_id(hass, "binary_sensor", "outage", "ternopil-oe:1032/10035/1")).state == "on"
+
+
+async def test_a_published_day_without_the_groups_hours_is_unknown_not_power_on(kyiv_hass, freezer, mock_fetch, config_entry) -> None:
+    hass = kyiv_hass
+    freezer.move_to(kyiv(10, 30))
+    mock_fetch.return_value = {DAY: DaySchedule(DAY, None, {"1.1": ()})}  # the group is left out
+    await _setup(hass, config_entry)
+    outage, hours = entity_id(hass, "binary_sensor", "outage"), entity_id(hass, "sensor", "outage_time_today")
+    assert hass.states.get(outage).state == "unknown" and hass.states.get(outage).attributes["today"] is None
+    assert hass.states.get(hours).state == "unknown"
+    assert not card_data(config_entry.runtime_data)["days"][0]["published"]
+
+    mock_fetch.return_value = {DAY: DaySchedule(DAY, None, {}, {GROUP: "Нерозпізнаний графік"})}  # unreadable
+    await _poll(hass, freezer, kyiv(10, 36))
+    assert hass.states.get(outage).state == "unknown"
+    assert card_data(config_entry.runtime_data)["days"][0]["unknown"] == "Нерозпізнаний графік"
+
+    mock_fetch.return_value = {DAY: DaySchedule(DAY, None, {GROUP: ()})}  # listed, with no outages
+    await _poll(hass, freezer, kyiv(10, 42))
+    assert hass.states.get(outage).state == "off" and hass.states.get(hours).state == "0.0"

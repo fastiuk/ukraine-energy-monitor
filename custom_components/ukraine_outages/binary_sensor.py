@@ -25,9 +25,13 @@ async def async_setup_entry(
     )
 
 
-def _now_in(coordinator: OutageCoordinator, *, possible: bool) -> bool:
+def _now_in(coordinator: OutageCoordinator, *, possible: bool) -> bool | None:
+    """Whether such an outage is going on; None ("unknown", never "no outage") when today's
+    published schedule does not say."""
     now = dt_util.now()
-    return any(o.start <= now < o.end and o.possible == possible for o in coordinator.outages())
+    if any(o.start <= now < o.end and o.possible == possible for o in coordinator.outages()):
+        return True
+    return None if coordinator.hours_unknown(now.astimezone(KYIV).date()) else False
 
 
 class OutageBinarySensor(OutageEntity, BinarySensorEntity):
@@ -37,7 +41,7 @@ class OutageBinarySensor(OutageEntity, BinarySensorEntity):
         super().__init__(coordinator, "outage")
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         return _now_in(self.coordinator, possible=False)
 
     @property
@@ -63,7 +67,7 @@ class PossibleOutageBinarySensor(OutageEntity, BinarySensorEntity):
         super().__init__(coordinator, "possible_outage")
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         return _now_in(self.coordinator, possible=True)
 
 

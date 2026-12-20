@@ -30,7 +30,7 @@ def _power_back(c: OutageCoordinator, now: datetime) -> datetime | None:
 
 def _outage_minutes_today(c: OutageCoordinator, now: datetime) -> float | None:
     schedule = (c.data or {}).get(now.astimezone(KYIV).date())
-    if schedule is None:
+    if schedule is None or c.group not in schedule.groups:
         return None
     total = sum((o.duration for o in schedule.outages(c.group) if not o.possible), timedelta())
     return total.total_seconds() / 60
