@@ -3,7 +3,7 @@
 import asyncio
 import base64
 import json
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 
 import aiohttp
 import pytest
@@ -13,6 +13,7 @@ from multidict import CIMultiDict
 
 from ua_outages import Choice, Resolution, operator
 from ua_outages.http import CachingFetcher, Response, ResponseCache, Throttle, redact
+from ua_outages.models import KYIV
 from ua_outages.providers import khmelnytskyi, ternopil
 from ua_outages.providers._address import (
     MAX_LABEL,
@@ -445,7 +446,7 @@ def test_ternopil_lookup_gives_the_address_key():
 def test_ternopil_schedule():
     schedules = ternopil.parse(json.loads(address_fixture("ternopil_gpv.json")))
     s = schedules[OCT17]
-    assert s.updated_at == datetime(2026, 10, 17, 18, 52, 36, tzinfo=UTC)
+    assert s.updated_at == datetime(2026, 10, 17, 18, 52, 36, tzinfo=KYIV)  # "18:52:36Z" is Kyiv time
     assert list(s.groups) == ["3.2"]
     assert spans(s, "3.2") == [("19:30", "20:00", True), ("20:00", "22:00", False), ("22:00", "22:30", True)]
     assert ternopil.parse({"hydra:member": None, "hydra:totalItems": 0}) == {}

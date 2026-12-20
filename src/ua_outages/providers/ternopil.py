@@ -10,7 +10,8 @@
 The answer holds only the group(s) of that address, whatever ``group[]`` asks for, and
 Ternopil city alone lacks 4 of the 12 subqueues: the bot polls one subscriber's address per
 group. ``"0"`` — power on, ``"1"`` — off, ``"10"`` — maybe off; ``hydra:member`` is ``null``
-when nothing is published. Archive records may carry arbitrary HTML in other fields: only
+when nothing is published. ``dateCreate`` is Kyiv time, whatever its "Z" says (20.12.2026 at 21:19
+in Kyiv the newest was "20:46:35Z", an hour and a half ahead in UTC). Archive records may carry arbitrary HTML in other fields: only
 ``dataJson`` is read.
 
 Since 11.12.2026 the southern districts (Борщів, Чортків, Гусятин, Теребовля) have queues of their
@@ -27,7 +28,7 @@ import base64
 import re
 from collections import Counter
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from ..http import Fetcher
@@ -72,6 +73,12 @@ def _datetime(value: Any) -> datetime | None:
         return None
 
 
+def _created(value: Any) -> datetime | None:
+    """``dateCreate``: Kyiv time with a "Z" it should not have."""
+    moment = _datetime(value)
+    return moment.astimezone(UTC).replace(tzinfo=KYIV) if moment and str(value).endswith("Z") else moment
+
+
 def _outages(day: date, data: Any) -> tuple[Outage, ...] | None:
     times = data.get("times") if isinstance(data, dict) else None
     if not isinstance(times, dict):
@@ -110,7 +117,7 @@ def parse(payload: Any) -> dict[date, DaySchedule]:
         if data and not groups and not unknown:
             # A published day whose queues have names we don't know is not a day without outages.
             fail(f"Ternopil: unknown queue {str(next(iter(data)))[:20]!r}")
-        schedule = DaySchedule(day, _datetime(member.get("dateCreate")), groups, unknown)
+        schedule = DaySchedule(day, _created(member.get("dateCreate")), groups, unknown)
         previous = schedules.get(day)
         if previous is None or (schedule.updated_at or start) >= (previous.updated_at or start):
             schedules[day] = schedule

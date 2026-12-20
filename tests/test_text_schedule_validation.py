@@ -3,6 +3,7 @@ from datetime import date
 import pytest
 
 from conftest import fixture_json, fixture_text, kyiv, spans
+from ua_outages import merge_schedules
 from ua_outages.providers import kirovohrad, loe, zaporizhzhia
 from ua_outages.providers._text import parse_group_text
 
@@ -98,6 +99,44 @@ def test_zaporizhzhia_unknown_schedule_is_not_power_on(sentence):
     assert "1.1" not in schedule.groups
     assert schedule.unknown["1.1"] == f"1.1: {sentence}"
     assert spans(schedule, "1.2") == [("09:30", "13:30", False)]
+
+
+def zaporizhzhia_page(title: str, *lines: str) -> str:
+    return (
+        f"<article><h2>{title}</h2><div class='content'><p>Години відсутності електропостачання по чергам "
+        f"(підчергам) (з урахуванням 30 хвилин на перемикання):<br>{'<br>'.join(lines)}</p></div></article>"
+    )
+
+
+UPDATE = "ОНОВЛЕНО ГПВ НА 17 ЖОВТНЯ ПО ЗАПОРІЗЬКІЙ ОБЛАСТІ (оновлено 20:28)"
+
+
+def test_zaporizhzhia_a_group_left_out_of_an_update_has_no_outages():
+    # 20.12.2026: the update of 20:28 repeated the hours that stayed and dropped 3.2, 4.1, 4.2 and 5.2.
+    page = zaporizhzhia_page(UPDATE, "1.1: 17:30 – 21:00", "2.2: 23:30 – 24:00")
+    schedule = zaporizhzhia.parse(page, DAY)[DAY]
+    assert sorted(schedule.groups) == sorted(zaporizhzhia.GROUPS) and not schedule.unknown
+    assert spans(schedule, "1.1") == [("17:30", "21:00", False)]
+    assert schedule.groups["3.2"] == ()
+    # The stored hours of a dropped group go, instead of staying from the update before.
+    before = zaporizhzhia.parse(zaporizhzhia_page(UPDATE, "1.1: 17:30 – 21:00", "3.2: 23:00 – 24:00"), DAY)
+    assert spans(before[DAY], "3.2") == [("23:00", "24:00", False)]
+    assert merge_schedules(before, {DAY: schedule}, since=DAY)[DAY].groups["3.2"] == ()
+
+
+def test_zaporizhzhia_a_group_named_but_not_read_is_not_left_out():
+    page = zaporizhzhia_page(UPDATE, "1.1: 17:30 – 21:00", "3.2: час уточнюється", "Підчерга 4,1 – з 20:30")
+    schedule = zaporizhzhia.parse(page, DAY)[DAY]
+    assert "3.2" in schedule.unknown and not schedule.mentions("4.1")
+    assert schedule.groups["5.2"] == ()
+
+
+def test_zaporizhzhia_only_an_update_with_hours_is_the_whole_list():
+    first = zaporizhzhia.parse(zaporizhzhia_page("17 ЖОВТНЯ ПО ЗАПОРІЗЬКІЙ ОБЛАСТІ ДІЯТИМУТЬ ГПВ", "1.1: 17:30 – 21:00"), DAY)
+    assert list(first[DAY].groups) == ["1.1"]  # no such post seen yet: the others stay unknown
+    assert zaporizhzhia.parse(zaporizhzhia_page(UPDATE, "Формат змінено"), DAY) == {}
+    unread = zaporizhzhia.parse(zaporizhzhia_page(UPDATE, "1.1: час уточнюється"), DAY)[DAY]
+    assert unread.groups == {} and list(unread.unknown) == ["1.1"]
 
 
 @pytest.mark.parametrize("strict", [False, True])

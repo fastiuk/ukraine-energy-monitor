@@ -27,6 +27,10 @@ class SearchUnavailable(FetchError):
     the same page whatever is chosen). Not "nothing found": the person should pick from the list."""
 
 
+class SiteMaintenance(FetchError):
+    """The site shows a page saying it is under maintenance instead of what was asked for."""
+
+
 class NotApplied(FetchError):
     """The operator says hourly schedules do not apply now and shows nothing to read in their place
     (e.g. its address search is gone until they do)."""

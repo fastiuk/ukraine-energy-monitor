@@ -10,7 +10,9 @@ Each ``<article>`` has an ``<h2>`` title and a body:
     ДО УВАГИ ПРОМИСЛОВОСТІ ТА БІЗНЕСУ 18 ЖОВТНЯ            (power limits for business: skipped)
 
 Articles are listed newest first, so the first one for a day wins. "Решта черг … не задіяні"
-means the groups not listed have no outages.
+means the groups not listed have no outages. So does leaving a group out of an update
+("оновлено"): an update repeats the hours that stay as they were, so it is the whole list
+(20.12.2026: "3.2: 23:00 – 24:00" was gone from the one of 20:28).
 """
 
 from __future__ import annotations
@@ -30,6 +32,9 @@ GROUPS = tuple(f"{q}.{s}" for q in range(1, 7) for s in (1, 2))
 _SCHEDULE_RE = re.compile(r"ГПВ|погодинних\s{1,3}відключень", re.IGNORECASE)
 _BUSINESS_RE = re.compile(r"промисловост|бізнес|ГОП|обмеження\s{1,3}потужност", re.IGNORECASE)
 _NOT_PLANNED_RE = re.compile(r"не\s{1,3}(?:заплановані|застосов|діят)", re.IGNORECASE)
+#: "3.2", "3/2", "3 . 2": a group's name, but not a part of a date or a time.
+_NAMED_RE = re.compile(r"(?<![\d.:])([1-6])\s{0,3}[./,]\s{0,3}([12])(?![\w:]|\.\d)")
+_UPDATE_RE = re.compile(r"оновлен", re.IGNORECASE)
 _REST_OFF_RE = re.compile(r"решта\s{1,3}черг.{0,80}?не\s{1,3}задіян", re.IGNORECASE | re.DOTALL)
 
 
@@ -67,8 +72,10 @@ def parse(page: str, today: date) -> dict[date, DaySchedule]:
         groups, unknown = parse_group_text(day, text, strict=True)
         if not groups and not unknown:
             continue
-        if _REST_OFF_RE.search(text):
-            groups = {**dict.fromkeys((g for g in GROUPS if g not in unknown), ()), **groups}
+        if _REST_OFF_RE.search(text) or (groups and _UPDATE_RE.search(title)):
+            # A group named anywhere in a form we don't read is not one the operator left out.
+            named = {f"{m[1]}.{m[2]}" for m in _NAMED_RE.finditer(text)}
+            groups = {**dict.fromkeys((g for g in GROUPS if g not in unknown and g not in named), ()), **groups}
         schedules[day] = DaySchedule(day, groups=groups, unknown=unknown)
     return dict(sorted(schedules.items()))
 

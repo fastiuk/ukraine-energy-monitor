@@ -105,6 +105,7 @@ def parse(page: str, today: date | None = None) -> dict[date, DaySchedule]:
 
 class Zhytomyr(Provider):
     hosts = frozenset({"www.ztoe.com.ua"})
+    ukraine_only = True  # often times out from GitHub's runners (5 of 21 checks on 14–20.12.2026)
     min_interval = 300
     kind = Kind.PAGE
     page = URL
@@ -174,6 +175,7 @@ def resolution(kinds: dict[str, Counter[str]]) -> Resolution:
 
 class ZhytomyrLookup(AddressLookup):
     hosts = frozenset({"www.ztoe.com.ua"})
+    ukraine_only = True  # the same site as the schedule
     steps = (
         Step("Оберіть РЕМ Житомиробленерго (район)", browse=True, in_label=False),
         Step("Напишіть назву населеного пункту", "Житомир", browse=True),

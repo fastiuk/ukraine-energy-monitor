@@ -36,7 +36,7 @@ from ua_outages.providers import (
     zhytomyr,
 )
 from ua_outages.providers._image import decode_png
-from ua_outages.providers.base import NotApplied, SourceBlocked, SourceFormatError
+from ua_outages.providers.base import NotApplied, SiteMaintenance, SourceBlocked, SourceFormatError
 from ua_outages.registry import STANDARD_GROUPS
 
 OCT17, OCT18 = date(2026, 10, 17), date(2026, 10, 18)
@@ -272,6 +272,10 @@ def test_kharkiv():
     assert spans(s, "1.1") == [("07:00", "10:30", False), ("17:30", "21:00", False)]
     assert spans(s, "6.2") == [("06:00", "07:00", False), ("14:00", "17:30", False)]
     assert kharkiv.parse_feed(fixture_text("kharkiv_rss.xml"), OCT18) == {}
+    with pytest.raises(SiteMaintenance):
+        kharkiv.parse_feed("<!doctype html><html><head><title>Технічні роботи на сайті — Харківобленерго</title>", OCT17)
+    with pytest.raises(SourceFormatError):  # any other page is still a failure of its own
+        kharkiv.parse_feed("<!doctype html><html><head><title>Харківобленерго</title>", OCT17)
 
 
 

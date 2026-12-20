@@ -10,7 +10,16 @@ import time
 
 import pytest
 
-from ua_outages import AddressSource, Fetcher, NotApplied, SearchUnavailable, SourceBlocked, now_kyiv, operator
+from ua_outages import (
+    AddressSource,
+    Fetcher,
+    NotApplied,
+    SearchUnavailable,
+    SiteMaintenance,
+    SourceBlocked,
+    now_kyiv,
+    operator,
+)
 from ua_outages.http import new_session
 from ua_outages.registry import OPERATORS, available_operators
 from ua_outages.status import RETRY_AFTER, cell  # cell: directory labels as plain text in the summary
@@ -123,6 +132,12 @@ def test_source(operator, source):
         if ABROAD or source is not operator.sources[0]:
             pytest.skip(f"blocked by the site's bot protection: {err}")
         raise
+    except SiteMaintenance as err:
+        # The site itself says so. Of a fallback it is said in the summary; a primary source is a failure.
+        if source is operator.sources[0]:
+            raise
+        _summary(f"- **{operator.id}** / {source.name}: на сайті оператора технічні роботи")
+        pytest.skip(f"the fallback's site is under maintenance: {err}")
     unknown_groups = set()
     lines = []
     for day, schedule in schedules.items():

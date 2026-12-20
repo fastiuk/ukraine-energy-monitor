@@ -12,7 +12,8 @@ Both carry the same text, posted the evening before::
 - ``GET https://oblenergo.kharkiv.ua/uk/rss.xml``: items titled "У Харківській області
   17 жовтня діятимуть графіки погодинних відключень", with the text in the description. Since
   16.11.2026 the whole site answers mostly with a Cloudflare challenge, which is not worked
-  around: the feed is the fallback.
+  around: the feed is the fallback. In December 2026 every address of the site shows a page
+  «Технічні роботи на сайті» instead (``SiteMaintenance``).
 
 The day is the one in the line announcing the schedule; the newest post per day wins. "… не
 застосовуватимуться" there means no outages that day. A group whose line holds a time that is
@@ -31,7 +32,7 @@ from ..http import Fetcher
 from ..models import KYIV, DaySchedule
 from ._html import Node, parse_html
 from ._text import find_day, html_lines, parse_group_text, unescape
-from .base import Kind, Provider, fail
+from .base import Kind, Provider, SiteMaintenance, fail
 
 URL = "https://oblenergo.kharkiv.ua/uk/rss.xml"
 CHANNEL = "kharkivenergy"
@@ -42,6 +43,7 @@ MAX_POST = 5000
 _SCHEDULE_RE = re.compile(r"графік\w{0,2}\s{1,3}погодинних\s{1,3}відключень", re.IGNORECASE)
 _NOT_APPLIED_RE = re.compile(r"не\s{1,3}(?:застосов|діят|плану|будуть)", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"[0-9]{1,12}")
+_MAINTENANCE_RE = re.compile(r"<title>[^<]{0,100}технічні\s{1,3}роботи", re.IGNORECASE)
 
 
 def parse_text(announcement: str, text: str, published: datetime | None, today: date) -> DaySchedule | None:
@@ -89,6 +91,8 @@ def _first(text: str, tag: str, limit: int) -> str:
 
 def parse_feed(feed: str, today: date) -> dict[date, DaySchedule]:
     if "<rss" not in feed[:1000]:
+        if _MAINTENANCE_RE.search(feed[:5000]):
+            raise SiteMaintenance("Kharkiv: the site is under maintenance")
         fail("Kharkiv: not an RSS feed")
     best: dict[date, DaySchedule] = {}
     for item in _elements(feed, "item", MAX_ITEM):
@@ -111,7 +115,8 @@ class Kharkiv(Provider):
     page = URL
 
     async def fetch(self, http: Fetcher, now: datetime) -> dict[date, DaySchedule]:
-        resp = await http.get(URL, headers={"Accept": "application/rss+xml, application/xml"})
+        # "*/*": with the feed alone accepted, the maintenance page comes as a bare HTTP 406.
+        resp = await http.get(URL, headers={"Accept": "application/rss+xml, application/xml, */*;q=0.1"})
         return await asyncio.to_thread(parse_feed, resp.text(), now.astimezone(KYIV).date())
 
 
