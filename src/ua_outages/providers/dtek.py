@@ -67,6 +67,14 @@ def _hours(day: date, hours: Any) -> tuple[Outage, ...] | None:
     return outages_from_slots(day, slots)
 
 
+def _day(stamp: Any) -> date:
+    """DTEK names a day by the Unix time of its Kyiv midnight."""
+    try:
+        return datetime.fromtimestamp(int(stamp), UTC).astimezone(KYIV).date()
+    except (TypeError, ValueError, OverflowError, OSError):
+        fail(f"DTEK: bad day {str(stamp)[:20]!r}")
+
+
 def parse_fact(fact: Any, groups: GroupMap = plain_groups) -> dict[date, DaySchedule]:
     if not isinstance(fact, dict) or "data" not in fact:
         fail("DTEK: fact has no data")
@@ -84,10 +92,7 @@ def parse_fact(fact: Any, groups: GroupMap = plain_groups) -> dict[date, DaySche
 
     schedules = {}
     for stamp, day_groups in data.items():
-        try:
-            day = datetime.fromtimestamp(int(stamp), UTC).astimezone(KYIV).date()
-        except (ValueError, OverflowError, OSError):
-            fail(f"DTEK: bad day key {str(stamp)[:20]!r}")
+        day = _day(stamp)
         if not isinstance(day_groups, dict) or len(day_groups) > MAX_GROUPS:
             fail("DTEK: day is not a group map")
         parsed: dict[str, tuple[Outage, ...]] = {}
@@ -155,8 +160,10 @@ class DtekPage(Provider):
 
 
 MIRROR_URL = "https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/{region}.json"
-#: The mirror refreshes every few minutes; hours without a refresh mean it stopped working.
-MIRROR_MAX_AGE = timedelta(hours=3)
+#: Since 21.12.2026 the mirror writes a file only when the schedule changed, so a file's age says
+#: nothing. But DTEK's ``today`` moves on every midnight and the mirror follows within minutes:
+#: a file that is still on yesterday this long after midnight is no longer updated.
+MIRROR_ROLLOVER = timedelta(hours=1)
 
 
 def parse_mirror(payload: Any, now: datetime, groups: GroupMap = plain_groups) -> dict[date, DaySchedule]:
@@ -165,13 +172,11 @@ def parse_mirror(payload: Any, now: datetime, groups: GroupMap = plain_groups) -
     status = payload.get("lastUpdateStatus")
     if isinstance(status, dict) and status.get("ok") is False:
         raise FetchError(f"outage-data-ua: the mirror's last update failed (code {status.get('code')!r})")
-    try:
-        refreshed = datetime.fromisoformat(str(payload.get("lastUpdated")).replace("Z", "+00:00"))
-    except ValueError:
-        fail("outage-data-ua: no lastUpdated")
-    if refreshed.tzinfo is None or now - refreshed > MIRROR_MAX_AGE:
-        raise FetchError(f"outage-data-ua: the mirror was last refreshed at {refreshed.isoformat()}")
-    return parse_fact(payload.get("fact"), groups)
+    fact = payload.get("fact")
+    schedules = parse_fact(fact, groups)
+    if (today := _day(fact.get("today"))) < (now - MIRROR_ROLLOVER).astimezone(KYIV).date():
+        raise FetchError(f"outage-data-ua: the mirror stopped on {today.isoformat()}")
+    return schedules
 
 
 class OutageDataUa(Provider):

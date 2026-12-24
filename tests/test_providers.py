@@ -5,7 +5,7 @@ import io
 import struct
 import time
 import zlib
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -99,12 +99,30 @@ def test_dtek_page_and_cek_groups():
 
 
 def test_outage_data_ua_mirror():
-    payload = {"lastUpdated": "2026-10-18T13:35:55.328Z", "lastUpdateStatus": {"ok": True}, "fact": fixture_json("dtek_fact.json")}
-    assert list(dtek.parse_mirror(payload, kyiv(OCT18, 17))) == [OCT18]
-    with pytest.raises(FetchError, match="refreshed"):
-        dtek.parse_mirror(payload, kyiv(OCT18, 23))
+    payload = {"lastUpdated": "2026-10-18T07:35:55.328Z", "lastUpdateStatus": {"ok": True}, "fact": fixture_json("dtek_fact.json")}
+    # The mirror writes only changes: a schedule that has not changed all day is not a stale one.
+    for hour in (8, 17, 23):
+        assert list(dtek.parse_mirror(payload, kyiv(OCT18, hour))) == [OCT18]
     with pytest.raises(FetchError, match="failed"):
         dtek.parse_mirror({**payload, "lastUpdateStatus": {"ok": False, "code": 422}}, kyiv(OCT18, 17))
+
+
+def test_outage_data_ua_that_stopped():
+    """DTEK's ``today`` moves on at midnight; a mirror still on yesterday after an hour is broken."""
+    fact = fixture_json("dtek_fact.json")
+    midnight = kyiv(OCT18 + timedelta(days=1), 0)
+    dtek.parse_mirror({"fact": fact}, midnight + timedelta(minutes=59))
+    for later in (timedelta(minutes=61), timedelta(hours=12), timedelta(days=3)):
+        with pytest.raises(FetchError, match="stopped on 2026-10-18"):
+            # UTC, as the bot and Home Assistant ask: the day that counts is Kyiv's.
+            dtek.parse_mirror({"fact": fact}, (midnight + later).astimezone(UTC))
+
+
+@pytest.mark.parametrize("today", [None, "", "soon", [], {}, 10**30, "9" * 5000, float("inf")])
+def test_outage_data_ua_with_a_broken_today(today):
+    fact = {**fixture_json("dtek_fact.json"), "today": today}
+    with pytest.raises(SourceFormatError, match="bad day"):
+        dtek.parse_mirror({"fact": fact}, kyiv(OCT18, 17))
 
 
 def test_loe():
@@ -654,6 +672,17 @@ def test_khmelnytskyi_text_is_not_guessed():
         with pytest.raises(SourceFormatError):
             khmelnytskyi.parse_text(post(*rows), day)
     assert khmelnytskyi.parse_text('<div class="post"><p>Графік буде згодом</p></div>', day) is None
+
+
+def test_khmelnytskyi_says_a_subqueue_has_no_outages():
+    """23.12.2026: «Підчерга 2.1 – вимкнень немає.» Before, such a subqueue was left out."""
+    lines = "".join(f"<p>Підчерга {row}</p>" for row in (
+        "1.1 – 15:00-18:00.", "2.1 – вимкнень немає.", "2.2 – Вимкнень немає",
+        "3.1 – вимкнень немає; 18:00-20:00.", "3.2 – вимкнень немає до 18:00.",
+    ))  # fmt: skip
+    groups, unknown = khmelnytskyi.parse_text(f'<div class="post">{lines}</div>', date(2026, 12, 23))
+    assert groups["2.1"] == groups["2.2"] == groups["6.2"] == () and len(groups["1.1"]) == 1
+    assert set(unknown) == {"3.1", "3.2"}  # more than the plain words: not guessed
 
 
 def test_khmelnytskyi_fetch_reads_the_newest_post_with_hours():

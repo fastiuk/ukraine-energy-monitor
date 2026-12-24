@@ -77,6 +77,8 @@ _IMAGE_RE = re.compile(r"/Content/Uploads/\d{4}/\d{2}/file(\d{17})\.png", re.IGN
 _CORRECTION_RE = re.compile(r"підчерг", re.IGNORECASE)
 _ROW_RE = re.compile(r"підчерга\s{0,3}([1-6])\s{0,2}\.\s{0,2}([12])\.?\s{0,3}[–—-]\s{0,3}(.{1,200})", re.IGNORECASE)
 _SPAN_RE = re.compile(r"([0-2]?[0-9]):([0-5][0-9])\s{0,3}[–—-]\s{0,3}([0-2]?[0-9]):([0-5][0-9])")
+#: The whole of a subqueue's line on a day without outages for it (since 23.12.2026).
+_NO_OUTAGES_RE = re.compile(r"(?:вимкнень|відключень)\s{1,3}немає", re.IGNORECASE)
 _LIST_RE = re.compile(r"\s{0,3}[;,]\s{0,3}")
 _HOURS_RE = re.compile(r"години\s{1,3}відсутності", re.IGNORECASE)
 
@@ -132,9 +134,13 @@ def _blocks(body: Node) -> list[list[str]]:
 
 
 def _hours(text: str) -> list[Span] | None:
-    """«06:00-09:00; 16:00-19:00.» as minutes of the day; None unless all of it reads so."""
+    """«06:00-09:00; 16:00-19:00.» as minutes of the day, «вимкнень немає.» as no hours; None
+    unless all of it reads so."""
+    text = text.strip().rstrip(".").strip()
+    if _NO_OUTAGES_RE.fullmatch(text):
+        return []
     spans = []
-    for part in _LIST_RE.split(text.strip().rstrip(".").strip()):
+    for part in _LIST_RE.split(text):
         if (m := _SPAN_RE.fullmatch(part)) is None:
             return None
         start, end = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])

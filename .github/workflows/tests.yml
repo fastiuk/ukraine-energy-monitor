@@ -39,9 +39,11 @@ jobs:
           enable-cache: true
       # Home Assistant needs Python 3.14 and pins its own dependency versions,
       # so its tests run in a separate environment without the bot.
+      # habluetooth 10 dropped a function the test plugin patches (21.12.2026).
       - run: >-
           uv run --isolated --no-project --python 3.14
           --with pytest-homeassistant-custom-component==0.13.373
+          --with 'habluetooth<10'
           pytest tests/ha -o asyncio_mode=auto
 
   home-assistant-latest:
@@ -62,4 +64,5 @@ jobs:
           uv run --isolated --no-project --python 3.14
           --refresh-package pytest-homeassistant-custom-component
           --with pytest-homeassistant-custom-component
+          --with 'habluetooth<10'
           pytest tests/ha -o asyncio_mode=auto
