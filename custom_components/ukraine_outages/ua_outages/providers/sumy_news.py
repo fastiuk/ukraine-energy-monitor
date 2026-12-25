@@ -17,9 +17,9 @@ disallows ``/api/``, so this source reads only pages robots.txt allows:
   ``gpv-18-10-2026-21-57`` with the posting time) with a full new table for that day.
 - Each upload gets a new file name, so a known URL is an unchanged image.
 
-The PNG is 780 px wide (plus 272 px per box beyond two in the longest row; 1596 px for five)
-and 1400–1862 px high: a header «ГПВ на 20.10.2026» and a table with a row per subqueue
-1.1–6.2, each either «—» (no outages) or a box per outage, grey #F1F1F1 or yellow #FFF9CD
+The PNG is 780 px wide (plus 272 px per box beyond two in the longest row; 1596 px for five;
+652 px when no row has two: the header is then wider than the table) and 1400–1862 px high:
+a header «ГПВ на 20.10.2026» and a table with a row per subqueue 1.1–6.2, each either «—» (no outages) or a box per outage, grey #F1F1F1 or yellow #FFF9CD
 (the colour only tells x.1 from x.2), with «08:00 - 12:00» in black and «4 год. 00 хв.» in
 #666 under it. Digits are read without an OCR engine: rows and boxes are found by colour,
 each line of text is cut into glyphs at blank columns, and every glyph is compared with
@@ -227,8 +227,10 @@ def parse_news(markup: str) -> tuple[list[Post], date | None]:
 
 # --- Reading the image -------------------------------------------------------------------
 
-#: 780 px for up to two boxes in a row, plus 272 px for every further box (up to six).
-WIDTHS = frozenset(780 + 272 * extra for extra in range(5))
+#: Image width: where the table's right line ends. 780 px for two boxes in a row, plus 272 px for
+#: every further box (up to six). With one box at most the header is wider than the table: 652 px.
+TABLE_ENDS = {652: 542} | {780 + 272 * extra: 740 + 272 * extra for extra in range(5)}
+WIDTHS = frozenset(TABLE_ENDS)
 HEIGHTS = range(1300, 1900)
 BOX_GREY = (241, 241, 241)
 BOX_YELLOW = (255, 249, 205)
@@ -594,7 +596,8 @@ class Table(NamedTuple):
 def locate_table(p: _Planes) -> Table:
     """The table's lines: 14 across (top, under the header, after each subqueue) and 3 down."""
     w, h = p.width, p.height
-    x0, x1 = 45, w - 45
+    end = TABLE_ENDS[w]
+    x0, x1 = 45, end - 5
     lines = _not_at_edges(
         _runs(p.light.count(255, y * w + x0, y * w + x1) >= 0.9 * (x1 - x0) for y in range(h)), h
     )
@@ -609,7 +612,7 @@ def locate_table(p: _Planes) -> Table:
     if len(verticals) != 3:
         fail(f"Sumy: expected 3 table columns lines, found {len(verticals)}")
     (left, _), (sep, sep_end), (right, _) = verticals
-    if not (left < 60 and 150 < sep < 230 and right > w - 60):
+    if not (left < 60 and 150 < sep < 230 and end - 20 < right < end + 20):
         fail("Sumy: the table columns are not where they should be")
     if rows[0][1] - rows[0][0] not in HEADER_ROW:
         fail("Sumy: the table header has an unexpected height")
@@ -641,8 +644,9 @@ def _white_glyphs(p: _Planes, x0: int, x1: int, y0: int, y1: int) -> list[Glyph]
     return _ink_glyphs(ink)
 
 
-#: Where the header text is: right of the logo, above the table.
-HEADER_BOX = (140, 40, 660)
+#: Where the header text is: right of the logo, above the table. The text ends at 610 px, and the
+#: last column of the narrowest image (651) is light from top to bottom.
+HEADER_BOX = (140, 40, 640)
 
 
 def header_glyphs(p: _Planes, table_top: int) -> list[Glyph] | None:

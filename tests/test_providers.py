@@ -283,6 +283,52 @@ def test_cherkasy():
     assert spans(s, "2.1")[-1] == ("22:00", "24:00", False)
 
 
+CHERKASY_INTRO = "<p>25 грудня з 14:00 до 24:00 у Черкаській області будуть застосовані графіки погодинних відключень (ГПВ).</p>"
+CHERKASY_LIST = "<p><b>Години відсутності електропостачання для всіх споживачів Черкаської області</b><b>:</b></p>"
+
+
+def _cherkasy(*lines: str, intro: str = CHERKASY_INTRO + CHERKASY_LIST):
+    content = intro + "".join(f"<p>{line}</p>" for line in lines) + "<p>Сторінка у Telegram: t.me/pat_cherkasyoblenergo</p>"
+    return cherkasy.parse_post({"data": {"content": content}}, OCT17, kyiv(OCT17, 2, 20))
+
+
+def test_cherkasy_queues_left_out_of_the_list_have_no_outages():
+    # The post for 25.12.2026: outages from 14:00 only, four queues without any.
+    s = _cherkasy("1.1&nbsp;<span>14</span><span>:00 - 16:00, 18</span><span>:00 - 20:00</span>", "2.1 20:00 - 22:00",
+                  "3.1 20:00 - 22:00", "4.1 16:00 - 18:00", "4.2 16:00 - 18:00", "5.1 14:00 - 16:00, 22:00 - 24:00",
+                  "6.1 14:00 - 16:00", "6.2 16:00 - 18:00")  # fmt: skip
+    assert sorted(s.groups) == sorted(STANDARD_GROUPS) and not s.unknown and not s.notes
+    assert [g for g in STANDARD_GROUPS if s.groups[g] == ()] == ["1.2", "2.2", "3.2", "5.2"]
+    assert spans(s, "1.1") == [("14:00", "16:00", False), ("18:00", "20:00", False)]
+
+
+@pytest.mark.parametrize("line", ["1,2 16:00 - 18:00", "12 16:00 - 18:00", "1.3 16:00 - 18:00", "16:00 - 18:00", "1.1 16:00 - 18:00"])
+def test_cherkasy_a_queue_under_a_misspelt_name_is_not_left_out(line):
+    s = _cherkasy("1.1 14:00 - 16:00", line, "2.1 20:00 - 22:00")
+    assert sorted(s.groups) == ["1.1", "2.1"]  # nothing is said of 1.2, least of all «no outages»
+
+
+def test_cherkasy_hours_that_cannot_be_read_stay_unknown():
+    s = _cherkasy("1.1 14:00 - 16:00", "1.2 16:00 18:00")
+    assert s.unknown == {"1.2": "1.2 16:00 18:00"} and "1.2" not in s.groups and s.groups["6.2"] == ()
+
+
+def test_cherkasy_without_a_list_nothing_is_filled_in():
+    assert sorted(_cherkasy("1.1 14:00 - 16:00", intro=CHERKASY_INTRO).groups) == ["1.1"]
+    s = _cherkasy()  # the heading alone: the hours are not there yet
+    assert not s.groups and not s.unknown
+    s = _cherkasy("Графіки не застосовуватимуться.", intro="")
+    assert s.groups == dict.fromkeys(STANDARD_GROUPS, ())
+
+
+def test_cherkasy_a_second_list_is_for_some_branches_only():
+    # 17–24.11.2026: its x.2 queues replaced everyone's.
+    s = _cherkasy("1.1 17:00 - 20:00", "1.2 17:00 - 20:00", "Тимчасові індивідуальні графіки для споживачів ВСП «Уманські енергетичні мережі».",
+                  "Години відсутності електропостачання:", "1.2 12:00 - 15:00", "2.2 12:00 - 15:00")  # fmt: skip
+    assert spans(s, "1.2") == [("17:00", "20:00", False)] and s.groups["2.2"] == ()
+    assert s.notes == (cherkasy.OTHER_LIST,)
+
+
 def test_kharkiv():
     schedules = kharkiv.parse_feed(fixture_text("kharkiv_rss.xml"), OCT17)
     s = schedules[OCT17]

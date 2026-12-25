@@ -19,9 +19,11 @@ from ua_outages.providers import sumy_news
 from ua_outages.providers.base import SourceFormatError
 
 OCT18, OCT19, OCT20 = date(2026, 10, 18), date(2026, 10, 19), date(2026, 10, 20)
+DEC25 = date(2026, 12, 25)
 GROUPS = sumy_news.GROUPS
 PNG18 = (FIXTURES / "sumy_news_2026-10-18.png").read_bytes()
 PNG20 = (FIXTURES / "sumy_news_2026-10-20.png").read_bytes()
+PNG25 = (FIXTURES / "sumy_news_2026-12-25.png").read_bytes()  # one outage per queue: 652 px wide
 IMAGE20 = "9998792d25a3c326e65b071b214e14d5"  # post 445, «на 20-10-2026»
 IMAGE19 = "e7d32bfa5d1468f04c037a1d5fe7000d"  # post 440, «на 19-10-2026» (not a fixture)
 IMAGE18 = "f76ea73f31aea494c1b5355dea3c71f7"  # post 442, the last change for 18.10
@@ -64,6 +66,36 @@ def test_image_of_18_october():
     # Three boxes, the first of them half an hour («0 год. 30 хв.»).
     assert spans(s, "5.1") == [("09:30", "10:00", False), ("12:00", "16:00", False), ("18:00", "20:00", False)]
     assert spans(s, "6.2") == [("09:30", "10:00", False)]
+
+
+def test_narrow_image_of_25_december():
+    # No row has two boxes: the header is wider than the table, which ends well before the edge.
+    s = _day(PNG25, DEC25)
+    assert s.unknown == {}
+    assert {group: spans(s, group) for group in GROUPS} == {
+        "1.1": [("00:00", "02:00", False)], "1.2": [("22:00", "24:00", False)],
+        "2.1": [("20:00", "24:00", False)], "2.2": [("18:00", "22:00", False)],
+        "3.1": [("16:00", "20:00", False)], "3.2": [("14:00", "18:00", False)],
+        "4.1": [("12:00", "16:00", False)], "4.2": [("10:00", "14:00", False)],
+        "5.1": [("08:00", "12:00", False)], "5.2": [("06:00", "10:00", False)],
+        "6.1": [("04:00", "06:00", False)], "6.2": [("02:00", "04:00", False)],
+    }  # fmt: skip
+
+
+def test_narrow_image_without_any_outage():
+    # Put together from two real images: every row is the «—» row of 18.10 with its own label.
+    dashes, narrow = (Image.open(io.BytesIO(png)).convert("RGB") for png in (PNG18, PNG25))
+    image = Image.new("RGB", (652, 225 + 12 * 94 + 73))
+    image.paste(narrow.crop((0, 0, 652, 225)), (0, 0))
+    for i in range(12):
+        top = 225 + round(i * 130.25)
+        image.paste(dashes.crop((0, 225, 541, 319)), (0, 225 + i * 94))
+        image.paste(narrow.crop((60, top + 6, 180, top + 80)), (60, 225 + i * 94 + 6))
+        image.paste(narrow.crop((538, 230, 652, 324)), (538, 225 + i * 94))
+    image.paste(narrow.crop((0, 1789, 652, 1862)), (0, 225 + 12 * 94))
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    assert sumy_news.parse_image(out.getvalue(), DEC25) == (dict.fromkeys(GROUPS, ()), {})
 
 
 def test_the_header_date_must_be_the_day_of_the_post():
