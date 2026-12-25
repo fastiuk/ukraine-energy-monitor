@@ -5,7 +5,7 @@ import pytest
 from conftest import fixture_json, fixture_text, kyiv, spans
 from ua_outages import merge_schedules
 from ua_outages.providers import kirovohrad, loe, zaporizhzhia
-from ua_outages.providers._text import parse_group_text
+from ua_outages.providers._text import OTHER_LIST, parse_group_text
 
 
 DAY = date(2026, 10, 17)
@@ -131,12 +131,51 @@ def test_zaporizhzhia_a_group_named_but_not_read_is_not_left_out():
     assert schedule.groups["5.2"] == ()
 
 
-def test_zaporizhzhia_only_an_update_with_hours_is_the_whole_list():
-    first = zaporizhzhia.parse(zaporizhzhia_page("17 ЖОВТНЯ ПО ЗАПОРІЗЬКІЙ ОБЛАСТІ ДІЯТИМУТЬ ГПВ", "1.1: 17:30 – 21:00"), DAY)
-    assert list(first[DAY].groups) == ["1.1"]  # no such post seen yet: the others stay unknown
-    assert zaporizhzhia.parse(zaporizhzhia_page(UPDATE, "Формат змінено"), DAY) == {}
-    unread = zaporizhzhia.parse(zaporizhzhia_page(UPDATE, "1.1: час уточнюється"), DAY)[DAY]
-    assert unread.groups == {} and list(unread.unknown) == ["1.1"]
+FIRST = "17 ЖОВТНЯ ПО ЗАПОРІЗЬКІЙ ОБЛАСТІ ДІЯТИМУТЬ ГПВ"
+PART = (
+    "ОНОВЛЕНО ГПВ НА 17 ЖОВТНЯ ПО ЗАПОРІЗЬКІЙ ОБЛАСТІ (для мешканців правобережної частини Дніпровського "
+    "району м. Запоріжжя та Запорізького району)(оновлено 21:10)"
+)
+PART_NOTE = (
+    "Для мешканців правобережної частини Дніпровського району м. Запоріжжя та Запорізького району діє "
+    "окремий графік, він є лише на сайті оператора."
+)
+
+
+def test_zaporizhzhia_a_group_left_out_of_the_first_article_has_no_outages():
+    # 26.12.2026: the day's first article named seven groups of twelve.
+    schedule = zaporizhzhia.parse(zaporizhzhia_page(FIRST, "1.1: 21:00 – 24:00", "6.2: 16:30 – 21:30"), DAY)[DAY]
+    assert sorted(schedule.groups) == sorted(zaporizhzhia.GROUPS) and not schedule.unknown and not schedule.notes
+    assert schedule.groups["2.2"] == () and spans(schedule, "6.2") == [("16:30", "21:30", False)]
+
+
+def test_zaporizhzhia_only_an_article_with_hours_is_the_whole_list():
+    for title in (FIRST, UPDATE):
+        assert zaporizhzhia.parse(zaporizhzhia_page(title, "Формат змінено"), DAY) == {}
+        unread = zaporizhzhia.parse(zaporizhzhia_page(title, "1.1: час уточнюється"), DAY)[DAY]
+        assert unread.groups == {} and list(unread.unknown) == ["1.1"]
+
+
+def test_zaporizhzhia_an_article_for_some_places_leaves_everyones_hours():
+    # 24.12.2026, 10:10: the right bank's hours were shown to the whole oblast for four hours.
+    part = zaporizhzhia_page(PART, "1.2: 14:30 – 19:30", "6.2: 14:30 – 19:30",
+                             "Для решти споживачів оприлюднений раніше графік залишається чинним.")  # fmt: skip
+    everyone = zaporizhzhia_page(UPDATE, "1.2: 18:30 – 23:30", "6.2: 11:00 – 14:30, 23:00 – 24:00")
+    schedule = zaporizhzhia.parse(part + everyone, DAY)[DAY]
+    assert spans(schedule, "1.2") == [("18:30", "23:30", False)]
+    assert spans(schedule, "6.2") == [("11:00", "14:30", False), ("23:00", "24:00", False)]
+    assert schedule.notes == (PART_NOTE,)
+    # A newer article for everyone replaces both; one for some places alone is no schedule.
+    newer = zaporizhzhia_page(UPDATE.replace("20:28", "22:13"), "1.2: 20:00 – 23:30")
+    schedule = zaporizhzhia.parse(newer + part + everyone, DAY)[DAY]
+    assert spans(schedule, "1.2") == [("20:00", "23:30", False)] and schedule.notes == ()
+    assert zaporizhzhia.parse(part, DAY) == {}
+
+
+def test_zaporizhzhia_the_text_alone_may_say_it_is_for_some_places():
+    part = zaporizhzhia_page(UPDATE, "1.2: 14:30 – 19:30", "Для решти споживачів графік залишається чинним.")
+    schedule = zaporizhzhia.parse(part + zaporizhzhia_page(FIRST, "1.2: 18:30 – 23:30"), DAY)[DAY]
+    assert spans(schedule, "1.2") == [("18:30", "23:30", False)] and schedule.notes == (OTHER_LIST,)
 
 
 @pytest.mark.parametrize("strict", [False, True])

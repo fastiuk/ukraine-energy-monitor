@@ -24,7 +24,7 @@ from typing import Any
 
 from ..http import Fetcher
 from ..models import KYIV, DaySchedule
-from ._text import GROUP_MARK_RE, find_day, html_lines, parse_group_text
+from ._text import GROUP_MARK_RE, OTHER_LIST, find_day, html_lines, parse_group_text
 from .base import Kind, Provider, fail
 
 BASE_URL = "https://www.cherkasyoblenergo.com/api/v1/posts"
@@ -34,7 +34,6 @@ _NOT_APPLIED_RE = re.compile(r"не\s{1,3}(?:застосов|діят|план�
 _SLUG_RE = re.compile(r"[a-z0-9-]{1,200}")
 _LIST_RE = re.compile(r"години\s{1,3}відсутності\s{1,3}електропостачання", re.IGNORECASE)
 _TIME_RE = re.compile(r"\d\s{0,2}[:.]\s{0,2}\d\d")
-OTHER_LIST = "Для частини області діє окремий графік, він є лише на сайті оператора."
 
 
 def pick_posts(payload: Any, today: date) -> dict[date, tuple[str, datetime]]:

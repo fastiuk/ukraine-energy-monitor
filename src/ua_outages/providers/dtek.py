@@ -8,6 +8,14 @@
 Day keys are the Unix time of Kyiv midnight; hour keys 1–24 each cover one hour. ``first`` /
 ``second`` mean no power in that half of the hour, ``m*`` / ``maybe`` that there may be none.
 With nothing published ``data`` is an empty list.
+
+During emergency outages the grid keeps its hours, and only the banner over the page says that they
+do not apply (``apply_banner``; ``attention.text`` in the mirror)::
+
+    За наказом НЕК Укренерго введені екстрені відключення електроенергії. Графіки відключень при
+    цьому не діють.                                          (Kyiv, since 23.12.2026)
+    За наказом НЕК Укренерго сьогодні діють стабілізаційні відключення електроенергії. У м. Дніпро та
+    Дніпровському районі введені екстрені відключення.       (Dnipro, 23.12.2026: a part only)
 """
 
 from __future__ import annotations
@@ -15,12 +23,14 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from ..http import FetchError, Fetcher
-from ..models import KYIV, DaySchedule, Outage, Slot, outages_from_slots
+from ..models import EMERGENCY, KYIV, DaySchedule, Outage, Slot, outages_from_slots
+from ._text import MAX_NOTE, html_lines
 from .base import Kind, Provider, SourceBlocked, fail
 
 #: Hour value → its two half-hour cells.
@@ -37,6 +47,20 @@ MAX_DAYS = 7
 MAX_GROUPS = 300
 _GPV_RE = re.compile(r"GPV(\d{1,4})\.(\d{1,2})")
 _UPDATE_RE = re.compile(r"(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2})")
+
+MAX_BANNER = 5000
+_EMERGENCY = r"(?:екстрен|аварійн)\w{0,4}\s{1,3}відключен\w{0,3}"
+_EMERGENCY_RE = re.compile(_EMERGENCY, re.IGNORECASE)
+_IN_FORCE_RE = re.compile(r"введен|запроваджен|застосов|діють", re.IGNORECASE)
+_NOT_NOW_RE = re.compile(
+    r"скасован|припинен|завершен|можлив|можуть|якщо|у\s{1,3}разі|"
+    + _EMERGENCY + r"\s{1,3}(?:(?:вже|більше)\s{1,3})?не\s",
+    re.IGNORECASE,
+)
+#: A part of the network, not all of it ("області" may be all of it).
+_PLACE_RE = re.compile(r"(?<!\w)(?:м|с|смт)\.|(?<!\w)міст|район|громад|(?<!\w)сел", re.IGNORECASE)
+#: The end of a sentence, but not the dot of "м. Дніпро".
+_SENTENCE_RE = re.compile(r"(?<!\bм)(?<!\bс)(?<!\bсмт)[.!?]\s{1,5}|\n")
 
 GroupMap = Callable[[str], str | None]
 
@@ -110,6 +134,43 @@ def parse_fact(fact: Any, groups: GroupMap = plain_groups) -> dict[date, DaySche
     return dict(sorted(schedules.items()))
 
 
+def read_banner(text: str) -> tuple[bool, tuple[str, ...]]:
+    """Whether emergency outages replace the schedule of the whole network, and what else the banner
+    says of them: of a part of it, or in words not known here, which are shown as they are."""
+    everywhere, notes = False, []
+    for sentence in _SENTENCE_RE.split(text[:MAX_BANNER]):
+        sentence = " ".join(sentence.split())
+        if not _EMERGENCY_RE.search(sentence):
+            continue
+        if _IN_FORCE_RE.search(sentence) and not _NOT_NOW_RE.search(sentence) and not _PLACE_RE.search(sentence):
+            everywhere = True
+        else:
+            notes.append(sentence.rstrip(".!?")[:MAX_NOTE] + ".")
+    return everywhere, tuple(dict.fromkeys(notes))[:3]
+
+
+def apply_banner(schedules: Mapping[date, DaySchedule], text: Any) -> dict[date, DaySchedule]:
+    """The schedules as the banner leaves them: with emergency outages in the whole network no hours,
+    for every day, like YASNO's "EmergencyShutdowns"; otherwise only a note."""
+    everywhere, notes = read_banner(text) if isinstance(text, str) else (False, ())
+    if everywhere:
+        return {
+            day: replace(s, groups={}, unknown=dict.fromkeys(s.mentioned_groups(), EMERGENCY), notes=(EMERGENCY,))
+            for day, s in schedules.items()
+        }
+    return {day: replace(s, notes=notes) for day, s in schedules.items()} if notes else dict(schedules)
+
+
+def extract_banner(page: str) -> str:
+    """The text of the pop-up over a shutdowns page; empty without one."""
+    start = page.find("m-attention__text")
+    start = page.find(">", start, start + 500) + 1 if start >= 0 else 0
+    if not start:
+        return ""
+    end = page.find("</div>", start, start + 4 * MAX_BANNER)
+    return "\n".join(html_lines(page[start : end if end >= 0 else start + 4 * MAX_BANNER]))
+
+
 def extract_fact(page: str) -> Any:
     """The JSON assigned to ``DisconSchedule.fact`` in a shutdowns page."""
     marker = "DisconSchedule.fact"
@@ -126,6 +187,10 @@ def extract_fact(page: str) -> Any:
     except ValueError as err:
         fail(f"DTEK: DisconSchedule.fact is not JSON ({err})")
     return fact
+
+
+def parse_page(page: str, groups: GroupMap = plain_groups) -> dict[date, DaySchedule]:
+    return apply_banner(parse_fact(extract_fact(page), groups), extract_banner(page))
 
 
 class DtekPage(Provider):
@@ -156,7 +221,7 @@ class DtekPage(Provider):
 
     async def fetch(self, http: Fetcher, now: datetime) -> dict[date, DaySchedule]:
         resp = await http.get(self.url, headers={"Accept": "text/html", "Accept-Language": "uk"})
-        return await asyncio.to_thread(lambda: parse_fact(extract_fact(resp.text()), self.groups))
+        return await asyncio.to_thread(parse_page, resp.text(), self.groups)
 
 
 MIRROR_URL = "https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/{region}.json"
@@ -176,7 +241,8 @@ def parse_mirror(payload: Any, now: datetime, groups: GroupMap = plain_groups) -
     schedules = parse_fact(fact, groups)
     if (today := _day(fact.get("today"))) < (now - MIRROR_ROLLOVER).astimezone(KYIV).date():
         raise FetchError(f"outage-data-ua: the mirror stopped on {today.isoformat()}")
-    return schedules
+    attention = payload.get("attention")
+    return apply_banner(schedules, attention.get("text") if isinstance(attention, dict) else attention)
 
 
 class OutageDataUa(Provider):

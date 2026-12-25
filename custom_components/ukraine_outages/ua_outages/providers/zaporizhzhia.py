@@ -10,21 +10,31 @@ Each ``<article>`` has an ``<h2>`` title and a body:
     ДО УВАГИ ПРОМИСЛОВОСТІ ТА БІЗНЕСУ 18 ЖОВТНЯ            (power limits for business: skipped)
 
 Articles are listed newest first, so the first one for a day wins. "Решта черг … не задіяні"
-means the groups not listed have no outages. So does leaving a group out of an update
-("оновлено"): an update repeats the hours that stay as they were, so it is the whole list
-(20.12.2026: "3.2: 23:00 – 24:00" was gone from the one of 20:28).
+means the groups not listed have no outages. So does leaving a group out: an update ("оновлено")
+repeats the hours that stay as they were, so it is the whole list (20.12.2026: "3.2: 23:00 – 24:00"
+was gone from the one of 20:28), and so is a day's first article (26.12.2026: seven groups of twelve).
+
+An article may be for some places only and leaves everyone else's hours as they were (24.12.2026)::
+
+    ОНОВЛЕНО ГПВ НА 24 ГРУДНЯ ПО ЗАПОРІЗЬКІЙ ОБЛАСТІ (для мешканців правобережної частини
+    Дніпровського району м. Запоріжжя та Запорізького району)(оновлено 10:10)
+        1.2: 14:30 – 19:30 …
+        Для решти споживачів оприлюднений раніше графік залишається чинним.
+
+It becomes a note to the schedule, until a newer article for everyone.
 """
 
 from __future__ import annotations
 
 import asyncio
 import re
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from ..http import Fetcher
 from ..models import DaySchedule
 from ._html import parse_html
-from ._text import find_day, parse_group_text
+from ._text import MAX_NOTE, OTHER_LIST, find_day, parse_group_text
 from .base import Kind, Provider, fail
 
 URL = "https://www.zoe.com.ua/outage/"
@@ -34,7 +44,10 @@ _BUSINESS_RE = re.compile(r"промисловост|бізнес|ГОП|обм�
 _NOT_PLANNED_RE = re.compile(r"не\s{1,3}(?:заплановані|застосов|діят)", re.IGNORECASE)
 #: "3.2", "3/2", "3 . 2": a group's name, but not a part of a date or a time.
 _NAMED_RE = re.compile(r"(?<![\d.:])([1-6])\s{0,3}[./,]\s{0,3}([12])(?![\w:]|\.\d)")
-_UPDATE_RE = re.compile(r"оновлен", re.IGNORECASE)
+#: In a title: whom the article is for, when not for everyone.
+_AREA_RE = re.compile(r"\(\s{0,3}((?:лише\s{1,3}|тільки\s{1,3})?для\s[^()]{3,250})\)", re.IGNORECASE)
+_SOME_RE = re.compile(r"для\s{1,3}(?:мешканц|жител)", re.IGNORECASE)
+_OTHERS_KEEP_RE = re.compile(r"для\s{1,3}решти\s{1,3}(?:споживач|мешканц|жител)", re.IGNORECASE)
 _REST_OFF_RE = re.compile(r"решта\s{1,3}черг.{0,80}?не\s{1,3}задіян", re.IGNORECASE | re.DOTALL)
 
 
@@ -44,6 +57,7 @@ def parse(page: str, today: date) -> dict[date, DaySchedule]:
     if not articles:
         fail("Zaporizhzhia: no articles on the outage page")
     schedules: dict[date, DaySchedule] = {}
+    elsewhere: dict[date, list[str]] = {}
     for article in articles:
         heading = article.find("h2")
         title = heading.text() if heading else ""
@@ -51,6 +65,9 @@ def parse(page: str, today: date) -> dict[date, DaySchedule]:
             continue
         day = find_day(title, near=today)
         if day is None or day in schedules or not today <= day <= today + timedelta(days=1):
+            continue
+        if (area := _AREA_RE.search(title)) or _SOME_RE.search(title) or _OTHERS_KEEP_RE.search(article.text()):
+            elsewhere.setdefault(day, []).append(_area_note(area[1]) if area else OTHER_LIST)
             continue
         if _NOT_PLANNED_RE.search(title):
             schedules[day] = DaySchedule(day, groups=dict.fromkeys(GROUPS, ()))
@@ -72,12 +89,20 @@ def parse(page: str, today: date) -> dict[date, DaySchedule]:
         groups, unknown = parse_group_text(day, text, strict=True)
         if not groups and not unknown:
             continue
-        if _REST_OFF_RE.search(text) or (groups and _UPDATE_RE.search(title)):
+        if groups or _REST_OFF_RE.search(text):
             # A group named anywhere in a form we don't read is not one the operator left out.
             named = {f"{m[1]}.{m[2]}" for m in _NAMED_RE.finditer(text)}
             groups = {**dict.fromkeys((g for g in GROUPS if g not in unknown and g not in named), ()), **groups}
         schedules[day] = DaySchedule(day, groups=groups, unknown=unknown)
-    return dict(sorted(schedules.items()))
+    return {
+        day: replace(s, notes=tuple(dict.fromkeys(elsewhere[day]))[:3]) if day in elsewhere else s
+        for day, s in sorted(schedules.items())
+    }
+
+
+def _area_note(area: str) -> str:
+    area = " ".join(area.split())
+    return f"{area[0].upper()}{area[1:]} діє окремий графік, він є лише на сайті оператора."[:MAX_NOTE]
 
 
 class Zaporizhzhia(Provider):

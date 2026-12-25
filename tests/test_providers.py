@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import json
 import struct
 import time
 import zlib
@@ -96,6 +97,74 @@ def test_dtek_page_and_cek_groups():
     assert dtek.parse_fact({"data": [], "update": "", "today": 0}) == {}
     with pytest.raises(SourceBlocked, match="Imperva"):
         dtek.extract_fact("<html>Request unsuccessful. Incapsula incident ID</html>")
+
+
+EVERYWHERE = (
+    "За наказом НЕК Укренерго введені екстрені відключення електроенергії.\nГрафіки відключень при цьому не діють. "
+    "Будь ласка, розумно споживайте електроенергію, щоб допомогти стабілізувати енергосистему."
+)
+DNIPRO_ONLY = (
+    "За наказом НЕК Укренерго сьогодні діють стабілізаційні відключення електроенергії. "
+    "У м. Дніпро та Дніпровському районі введені екстрені відключення."
+)
+USUAL = (
+    "Ми проводимо технічні роботи, деякі сервіси тимчасово недоступні. "
+    "Повідомляйте про відсутність світла в чат-боті Viber або Telegram"
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "everywhere", "notes"),
+    [
+        (EVERYWHERE, True, ()),
+        (EVERYWHERE.replace("\n", " "), True, ()),
+        ("Введено аварійні відключення, графіки відключень не діють", True, ()),
+        ("За наказом НЕК Укренерго в Київській області введені екстрені відключення.", True, ()),
+        (DNIPRO_ONLY, False, ("У м. Дніпро та Дніпровському районі введені екстрені відключення.",)),
+        (USUAL, False, ()),
+        ("За наказом НЕК Укренерго сьогодні діють стабілізаційні відключення електроенергії.", False, ()),
+        # Words not seen yet are shown, not guessed at.
+        ("Екстрені відключення скасовано. Діють графіки.", False, ("Екстрені відключення скасовано.",)),
+        ("Екстрені відключення більше не діють.", False, ("Екстрені відключення більше не діють.",)),
+        ("Можливі екстрені відключення!", False, ("Можливі екстрені відключення.",)),
+        ("", False, ()),
+    ],
+)
+def test_dtek_banner(text, everywhere, notes):
+    assert dtek.read_banner(text) == (everywhere, notes)
+
+
+def test_dtek_emergency_outages_replace_the_hours():
+    """24.12.2026: YASNO timed out, and the mirror's hours went to Kyiv although they did not apply."""
+    payload = {"lastUpdateStatus": {"ok": True}, "fact": fixture_json("dtek_fact.json")}
+    usual = dtek.parse_mirror(payload, kyiv(OCT18, 12))[OCT18]
+    assert usual.groups and usual == dtek.parse_mirror({**payload, "attention": {"text": USUAL}}, kyiv(OCT18, 12))[OCT18]
+
+    s = dtek.parse_mirror({**payload, "attention": {"text": EVERYWHERE}}, kyiv(OCT18, 12))[OCT18]
+    assert s.groups == {} and s.unknown == dict.fromkeys(usual.mentioned_groups(), EMERGENCY)
+    assert s.notes == (EMERGENCY,) and s.unparsed_groups() == [] and s.updated_at == usual.updated_at
+
+    s = dtek.parse_mirror({**payload, "attention": {"text": DNIPRO_ONLY}}, kyiv(OCT18, 12))[OCT18]
+    assert s.groups == usual.groups
+    assert s.notes == ("У м. Дніпро та Дніпровському районі введені екстрені відключення.",)
+    for odd in (None, 7, [], {"text": None}, {"html": EVERYWHERE}):
+        assert dtek.parse_mirror({**payload, "attention": odd}, kyiv(OCT18, 12))[OCT18] == usual
+
+
+def test_dtek_page_banner():
+    fact = json.dumps(fixture_json("dtek_fact.json"))
+
+    def page(*paragraphs: str) -> str:
+        text = "".join(f'<p class="MsoNormal">{p}</p>' for p in paragraphs)
+        banner = f'<h6>Шановні клієнти!</h6><div class="m-attention__text">{text}</div>' if text else ""
+        return f"{banner}<p>Діють екстрені відключення? Їх вводить НЕК.</p><script>DisconSchedule.fact = {fact}</script>"
+
+    assert set(dtek.parse_page(page(*EVERYWHERE.split("\n")))[OCT18].unknown.values()) == {EMERGENCY}
+    assert dtek.extract_banner(page(USUAL)) == USUAL and dtek.extract_banner(page()) == ""
+    # The page's own explanation of emergency outages is no banner.
+    for other in (page(), page(USUAL)):
+        s = dtek.parse_page(other)[OCT18]
+        assert s.groups and s.notes == ()
 
 
 def test_outage_data_ua_mirror():
@@ -370,6 +439,14 @@ def test_kharkiv_text():
     business = "21 листопада діятимуть графіки погодинних відключень для промисловості (ГОП)"
     assert kharkiv.parse_text(business, business + "\n1.1 08:00-10:00", published, nov21) is None
     assert kharkiv.KharkivTelegram().name == "Telegram kharkivenergy"
+
+def test_kharkiv_a_group_that_is_not_switched_off():
+    # 26.12.2026: "2.1 не вимикається", next to groups with hours.
+    announced = "У суботу, 26 грудня, з 00:00 до 24:00 у Харківській області будуть діяти графіки погодинних відключень (ГПВ)."
+    text = f"{announced}\n1.1 08:00-10:00\n2.1 не вимикається\n2.2 не вимикайте світло\n"
+    s = kharkiv.parse_text(announced, text, kyiv(date(2026, 12, 25), 20), date(2026, 12, 25))
+    assert s.day == date(2026, 12, 26) and s.groups["2.1"] == () and list(s.unknown) == ["2.2"]
+
 
 def test_zaporizhzhia():
     schedules = zaporizhzhia.parse(fixture_text("zaporizhzhia.html"), OCT17)

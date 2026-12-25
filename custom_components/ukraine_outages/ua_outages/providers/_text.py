@@ -15,6 +15,8 @@ from .base import fail
 #: A real day's text is a few KB; anything far bigger is not a schedule.
 MAX_TEXT = 200_000
 MAX_NOTE = 300
+#: Said next to a schedule when the operator has another one for some places only.
+OTHER_LIST = "Для частини області діє окремий графік, він є лише на сайті оператора."
 
 MONTHS = {
     "січня": 1, "лютого": 2, "березня": 3, "квітня": 4, "травня": 5, "червня": 6,
@@ -96,7 +98,7 @@ def find_day(text: str, *, near: date) -> date | None:
 GROUP_MARK_RE = re.compile(r"(?<![\d:.,/])([1-6])\s{0,2}[./]\s{0,2}([12])(?!\d)\s{0,2}[:.)]?")
 NO_OUTAGES_RE = re.compile(
     r"світло\s{1,3}є|електроенергія\s{1,3}є|без\s{1,3}відключень|"
-    r"відключень\s{1,3}(?:немає|не\s{1,3}(?:буде|заплановано|передбачено|планується))\b|не\s{1,3}відключа",
+    r"відключень\s{1,3}(?:немає|не\s{1,3}(?:буде|заплановано|передбачено|планується))\b|не\s{1,3}(?:відключа|вимика(?:ється|ються|тим))",
     re.IGNORECASE,
 )
 
