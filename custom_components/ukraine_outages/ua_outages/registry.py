@@ -135,6 +135,8 @@ OPERATORS: tuple[Operator, ...] = (
     Operator(
         "zhytomyr-oe", "Житомиробленерго", "zhytomyrska", "https://www.ztoe.com.ua/unhooking-search.php",
         sources=(Zhytomyr(),),
+        note="Сайт Житомиробленерго не віддає справжнього графіка автоматичним запитам, тож тут його поки немає. "
+        "Дивіться графік на сайті оператора.",
         lookup=ZhytomyrLookup(),
     ),
     Operator(

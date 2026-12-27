@@ -43,6 +43,9 @@ pytestmark = pytest.mark.skipif(os.environ.get("LIVE") != "1", reason="set LIVE=
 ABROAD = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("UKRAINE_NETWORK") != "1"
 #: Per-address sources are checked through a looked-up address below.
 CASES = [(o, s) for o in available_operators() for s in o.sources if not isinstance(s, AddressSource)]
+#: Sites that show automated clients something else than the schedule (issue #20): said in the
+#: job summary, not a failure of ours. A real schedule there passes as any other.
+KNOWN_BLOCKED = {"zhytomyr-oe"}
 #: What a person would type at each step of the search; the best match is taken.
 ADDRESSES = {
     "dtek-kem": ["Хрещатик", "1"],
@@ -129,6 +132,9 @@ def test_source(operator, source):
         # and the bot falls back to the operator's next source when it happens. A fallback
         # behind it is no news either: we never get around it, and the status check says when
         # the operator's primary source is down too.
+        if operator.id in KNOWN_BLOCKED:
+            _summary(f"- **{operator.id}** / {source.name}: сайт закритий від автоматичних запитів ({err})")
+            pytest.skip(f"known to be closed to automated clients: {err}")
         if ABROAD or source is not operator.sources[0]:
             pytest.skip(f"blocked by the site's bot protection: {err}")
         raise

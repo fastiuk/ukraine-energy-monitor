@@ -14,6 +14,11 @@ The same page finds the group of an address with GET parameters: ``?rem_id=`` fi
 settlements select, ``&naspunkt_id=`` the streets, and ``&vulica_id=…&all=1`` lists every row
 for the street: settlement, street, houses ("49, 55, 53"), queue, subqueue and a note
 ("побутові споживачі" or "непобутові (юридичні) споживачі").
+
+The site tells automated clients from browsers and shows them another page: today's date and a
+fresh update time, but the same made-up hours every day, and a search that does not answer
+(``<!--1<br>-->`` in its markup; ``<!--0<br>-->`` on the real one; issue #20). We don't pass
+for a browser: such a page is ``SourceBlocked``, and none of its hours are used.
 """
 
 from __future__ import annotations
@@ -28,7 +33,9 @@ from ..http import Fetcher
 from ..models import EMERGENCY, KYIV, DaySchedule, Outage, Slot, outages_from_slots
 from ._address import MAX_ENTRIES, clean_label, numeric_id, pick, require_id
 from ._html import Node, parse_html
-from .base import AddressLookup, Choice, Kind, NotApplied, Provider, Resolution, SearchUnavailable, Step, fail
+from .base import (
+    AddressLookup, Choice, Kind, NotApplied, Provider, Resolution, SearchUnavailable, SourceBlocked, Step, fail,
+)
 
 URL = "https://www.ztoe.com.ua/unhooking-search.php"
 COLORS = {"#ffffff": Slot.ON, "#ff3333": Slot.OFF}
@@ -39,6 +46,26 @@ _BACKGROUND_RE = re.compile(r"background:\s{0,3}(#[0-9a-fA-F]{6})")
 _NOT_APPLIED_RE = re.compile(r"Графіки\s{1,3}погодинних\s{1,3}відключень[^.]{0,80}?не\s{1,3}діють", re.IGNORECASE)
 _EMERGENCY_RE = re.compile(r"аварійн", re.IGNORECASE)
 GROUPS = tuple(f"{q}.{s}" for q in range(1, 7) for s in (1, 2))
+_FOR_BOTS_RE = re.compile(r"<!--\s{0,3}1\s{0,3}<br>\s{0,3}-->")
+#: The made-up hours (the same on 21, 22, 25, 26 and 27.12.2026), in case the mark goes away.
+MADE_UP = {
+    "1.1": ((12, 16), (20, 24)), "1.2": ((12, 16), (20, 22)),
+    "2.1": ((6, 8), (16, 20)), "2.2": ((6, 8), (16, 20)),
+    "3.1": ((12, 16), (22, 24)), "3.2": ((6, 8), (12, 16), (22, 24)),
+    "4.1": ((8, 12), (16, 20)), "4.2": ((8, 12), (16, 20)),
+    "5.1": ((8, 12), (16, 20)), "5.2": ((8, 12), (16, 20)),
+    "6.1": ((12, 16), (20, 22)), "6.2": ((12, 16), (20, 22)),
+}
+
+
+def _made_up(day: date, groups: dict[str, tuple[Outage, ...]]) -> bool:
+    return groups == {
+        g: outages_from_slots(day, [Slot.OFF if any(a <= i / 2 < b for a, b in hours) else Slot.ON for i in range(48)])
+        for g, hours in MADE_UP.items()
+    }
+
+
+BLOCKED = "Zhytomyr: the site shows automated clients made-up hours instead of the schedule"
 
 
 def _not_applied(root: Node) -> bool:
@@ -53,6 +80,8 @@ def _cells(row: Node) -> list[Node]:
 def parse(page: str, today: date | None = None) -> dict[date, DaySchedule]:
     """The tables by day; while schedules do not apply, ``today`` with every group's explanation
     (emergency outages) or nothing."""
+    if _FOR_BOTS_RE.search(page):
+        raise SourceBlocked(BLOCKED)
     root = parse_html(page)
     updated = None
     if m := _UPDATED_RE.search(root.text()):
@@ -96,6 +125,8 @@ def parse(page: str, today: date | None = None) -> dict[date, DaySchedule]:
                 return {today: DaySchedule(today, updated, {}, dict.fromkeys(GROUPS, EMERGENCY), (EMERGENCY,))}
             return {}
         fail("Zhytomyr: no schedule tables on the page")
+    if any(_made_up(d, groups) for d, (groups, _) in days.items()):
+        raise SourceBlocked(BLOCKED)
     return {
         d: DaySchedule(d, updated, groups, unknown)
         for d, (groups, unknown) in sorted(days.items())
@@ -201,7 +232,9 @@ class ZhytomyrLookup(AddressLookup):
     @staticmethod
     def _check_answered(page: str, path: Sequence[str]) -> None:
         """The page shows what was asked as chosen; since 25.11.2026 the site may answer the same
-        page whatever is asked (its search does not work), and that is not "nothing found"."""
+        page whatever is asked (what it shows to automated clients), and that is not "nothing found"."""
+        if _FOR_BOTS_RE.search(page):
+            raise SearchUnavailable("Zhytomyr: the site's address search does not answer automated clients")
         if path and not _not_applied(parse_html(page)) and chosen(page, _SELECTS[0]) != path[0]:
             raise SearchUnavailable("Zhytomyr: the site's address search does not answer (same page for any district)")
 
