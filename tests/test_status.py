@@ -22,9 +22,11 @@ from ua_outages.status import (
     SourceResult,
     check_all,
     check_source,
+    dynamic,
     files,
     badge_markdown,
     official_cell,
+    readme_source_cells,
     readme_table,
     source_cell,
     ordered,
@@ -175,6 +177,28 @@ def test_what_each_operator_reads():
     assert "option_key%5B%5D=pw_gpv_image_today" in source_cell(operator("volyn-oe"))
     kinds = {str(s.kind) for op in ordered() for s in op.sources}
     assert kinds == {"API", "сторінка сайту", "картинка з сайту", "Telegram-канал", "неофіційне дзеркало"}
+
+
+def test_readme_source_cells():
+    """One word per source, ✅ the operator's own, ❌ a mirror; fallbacks one per line."""
+    mirror = "❌&nbsp;[дзеркало](https://github.com/uapowerguardkit/outage-data-ua)"
+    assert readme_source_cells(operator("dtek-krem")) == f"{mirror} | —"
+    assert readme_source_cells(operator("dtek-dnem")) == (
+        "✅&nbsp;[API](https://app.yasno.ua/api/blackout-service/public/shutdowns/regions/3/dsos/301/planned-outages)"
+        f" | ✅&nbsp;[сайт](https://www.dtek-dnem.com.ua/ua/shutdowns)<br>{mirror}"
+    )
+    assert readme_source_cells(operator("ternopil-oe")) == "✅&nbsp;API | —"
+    assert readme_source_cells(operator("kherson-oe")) == "— | —"
+
+
+def test_readme_counts():
+    """The numbers the README gives: regions with a schedule, their operators, address searches."""
+    working = [op for op in ordered() if dynamic(op)]
+    oblasts = {op.region for op in working} - {"kyiv"}
+    text = README.read_text(encoding="utf-8")
+    assert f"**Київ і {len(oblasts)} областей** ({len(working)} оператори)" in text
+    assert f"Kyiv and {len(oblasts)} oblasts ({len(working)} operators)" in text
+    assert f"(для {sum(op.lookup is not None for op in working)} операторів)" in text
 
 
 def test_readme_table_is_generated():

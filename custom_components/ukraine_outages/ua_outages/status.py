@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from .http import Fetcher, redact
 from .models import now_kyiv
-from .providers.base import AddressSource, NotApplied, Provider, SourceBlocked
+from .providers.base import AddressSource, Kind, NotApplied, Provider, SourceBlocked
 from .registry import LATER, NOT_PUBLISHED, OPERATORS_BY_ID, REGIONS, REGIONS_BY_ID, Operator
 
 #: What a person would type at each step of the address search, for per-address sources: the
@@ -144,6 +144,23 @@ def source_cell(op: Operator) -> str:
     return text + (" · резерв: " + ", ".join(_link(str(s.kind), s.link) for s in rest) if rest else "")
 
 
+#: What a source is, in one word: for the README's narrow columns.
+_SHORT_KIND = {Kind.API: "API", Kind.PAGE: "сайт", Kind.PICTURE: "картинка", Kind.TELEGRAM: "Telegram", Kind.MIRROR: "дзеркало"}
+
+
+def _short(source: Provider) -> str:
+    return f"{_mark(source)}&nbsp;{_link(_SHORT_KIND[source.kind], source.link)}"
+
+
+def readme_source_cells(op: Operator) -> str:
+    """The README's two cells: the source and its fallbacks, one per line, each ✅ (the operator's
+    own) or ❌ (a mirror)."""
+    if not op.sources:
+        return "— | —"
+    primary, *rest = op.sources
+    return f"{_short(primary)} | {'<br>'.join(map(_short, rest)) or '—'}"
+
+
 def dynamic(op: Operator) -> bool:
     """The operator's state changes and is published; occupied or without sources it is fixed."""
     return op.available and not REGIONS_BY_ID[op.region].occupied
@@ -154,7 +171,8 @@ def badge_markdown(op: Operator) -> str:
     if dynamic(op):
         return f"[![{op.id}]({STATUS_FILES}/{op.id}.svg)]({STATUS_REPOSITORY}#readme)"
     status = verdict(op, ())
-    message = quote(status.message.replace("-", "--").replace("_", "__"), safe="")
+    # A long badge shrinks to an unreadable line in a table: what follows the dash is said under it.
+    message = quote(status.message.split(" — ")[0].replace("-", "--").replace("_", "__"), safe="")
     return f"![{op.id}](https://img.shields.io/badge/-{message}-{status.color})"
 
 
@@ -256,12 +274,14 @@ def table(statuses: list[OperatorStatus]) -> str:
 def readme_table() -> str:
     """The core README's table: every operator, its badge, its sources and 🔎 for address search."""
     rows = [
-        f"| {label(op)} | {operator_name(op)} | {badge_markdown(op)} | {official_cell(op)} | {source_cell(op)} "
-        f"| {'🔎' if op.lookup else ''} |"
+        f"| {label(op)} | {badge_markdown(op)} | {readme_source_cells(op)} | {'🔎' if op.lookup else ''} | {operator_name(op)} |"
         for op in ordered()
     ]
-    header = "| Область | Оператор | Стан | Джерело офіційне | Джерело | 🔎 |"
-    return "\n".join([header, "|---|---|---|---|---|---|", *rows])
+    # GitHub shrinks a badge to its column: this one is kept wide enough for the longest of them.
+    pad = "&nbsp;" * 12
+    # The state comes second: on a phone the columns after it need scrolling.
+    header = f"| Область | {pad}Стан{pad} | Джерело | Резерв | 🔎 | Оператор |"
+    return "\n".join([header, "|---|:---:|---|---|:---:|---|", *rows])
 
 
 def files(statuses: list[OperatorStatus], checked_at: datetime) -> dict[str, str]:
