@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
@@ -34,6 +35,8 @@ from ._html import parse_html
 from ._text import MONTHS
 from .base import AddressLookup, Choice, Kind, Provider, Resolution, Step, fail
 
+log = logging.getLogger(__name__)
+
 URL = "https://www.poe.pl.ua/customs/newgpv-info.php"
 FILIALS_URL = "https://www.poe.pl.ua/disconnection/power-outages/"
 SEARCH_URL = "https://www.poe.pl.ua/customs/search-disconnection-cabinet.php"
@@ -44,6 +47,7 @@ _QUEUE_RE = re.compile(r"(\d)\s{0,3}черга")
 _GROUP_RE = re.compile(r"(\d)\.([12])")
 _DATE_RE = re.compile(r"(\d{1,2}) (\w+) (\d{4})")
 _NO_OUTAGES = "не прогнозується"
+_UPDATED_RE = re.compile(r"Оновлено:\s?(\d{1,2} \w+ \d{4} \d{1,2}:\d{2})")
 _GROUPS = tuple(f"{q}.{s}" for q in range(1, 7) for s in (1, 2))
 
 
@@ -66,12 +70,32 @@ def _block_day(block: Any) -> date | None:
         return None
 
 
+def _describe(block: Any) -> str:
+    """One block of the answer for the debug log: its date, what it holds, when the site updated it."""
+    text = block.text()
+    if block.find("table", cls="gpv-table") is not None:
+        holds = "gpv-table"
+    elif block.find("table") is not None:
+        holds = "table"
+    else:
+        # No table: the words are the whole answer, e.g. a notice the parser does not know yet.
+        holds = f"no table: {text[:200]!r}"
+    stamps = _UPDATED_RE.findall(text)
+    return f"{_block_day(block) or 'no date'} ({holds}, updated {stamps[-1] if stamps else 'unknown'})"
+
+
 def parse(fragment: str, day: date) -> DaySchedule | None:
     if not fragment.strip():
+        log.debug("Poltava: asked %s, got an empty answer", day)
         return None
     root = parse_html(fragment)
-    if blocks := root.find_all("div", cls="gpvinfodetail", nested=False):
+    blocks = root.find_all("div", cls="gpvinfodetail", nested=False)
+    if log.isEnabledFor(logging.DEBUG):
+        described = "; ".join(map(_describe, blocks)) or "none"
+        log.debug("Poltava: asked %s, got %d chars, blocks: %s", day, len(fragment), described)
+    if blocks:
         if (root := next((b for b in blocks if _block_day(b) == day), None)) is None:
+            log.debug("Poltava: no block for %s, the day is not published", day)
             return None
         if root.find("table") is None and _NO_OUTAGES in root.text():
             return DaySchedule(day, groups={group: () for group in _GROUPS})
