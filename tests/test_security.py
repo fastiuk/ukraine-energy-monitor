@@ -13,7 +13,16 @@ from aiohttp import web
 from conftest import MAIN_NS, fixture_json, workbook
 from multidict import CIMultiDict
 
-from ua_outages.http import FetchError, Fetcher, Response, SourceBlocked, Throttle, forbidden_host, ssl_context
+from ua_outages.http import (
+    USER_AGENT,
+    FetchError,
+    Fetcher,
+    Response,
+    SourceBlocked,
+    Throttle,
+    forbidden_host,
+    ssl_context,
+)
 from ua_outages.providers import kharkiv, mykolaiv, ternopil, yasno
 from ua_outages.providers._html import MAX_NODES, TooManyNodes, parse_html
 from ua_outages.providers._text import MAX_TEXT, find_day, html_lines, parse_group_text, parse_intervals, plain_text
@@ -149,6 +158,22 @@ async def _serve(handler, request):
             return await request(fetcher, f"http://127.0.0.1:{port}")
     finally:
         await runner.cleanup()
+
+
+def test_set_user_agent_changes_the_header_of_the_next_requests():
+    seen = []
+
+    async def handler(request):
+        seen.append(request.headers["User-Agent"])
+        return web.Response(text="ok")
+
+    async def request(fetcher, base):
+        await fetcher.get(base + "/")
+        fetcher.set_user_agent("curl/8")
+        await fetcher.get(base + "/")
+
+    asyncio.run(_serve(handler, request))
+    assert seen == [USER_AGENT, "curl/8"]
 
 
 def test_fetcher_refuses_hosts_it_was_not_given():

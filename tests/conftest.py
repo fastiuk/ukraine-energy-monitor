@@ -56,6 +56,10 @@ class FakeHttp:
     def __init__(self, routes: dict):
         self.routes = routes
         self.calls: list[Call] = []
+        self.user_agent: str | None = None
+
+    def set_user_agent(self, user_agent):
+        self.user_agent = user_agent
 
     async def get(self, url, *, params=None, headers=None):
         return self._answer(Call("GET", url, dict(params or {}), {}, dict(headers or {})))

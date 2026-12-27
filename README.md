@@ -66,7 +66,7 @@ Telegram-бот із сервера в Україні опитує джерел�
 <!-- end of sources table -->
 
 Де і як береться графік кожного оператора — [docs/SOURCES.md](docs/SOURCES.md). Захист сайтів від
-ботів не обходимо: для Київщини й Житомирщини, де сайти закриті від програм, дані беруться з відкритого дзеркала
+ботів не обходимо: для Київщини, де сайт закритий від програм, дані беруться з відкритого дзеркала
 [outage-data-ua](https://github.com/uapowerguardkit/outage-data-ua).
 
 ## Home Assistant
@@ -164,7 +164,7 @@ automation:
 ## Бібліотека `ua_outages`
 
 ```bash
-pip install "ukraine-energy-monitor @ https://github.com/fastiuk/ukraine-energy-monitor/archive/refs/tags/v0.7.11.tar.gz"
+pip install "ukraine-energy-monitor @ https://github.com/fastiuk/ukraine-energy-monitor/archive/refs/tags/v0.7.12.tar.gz"
 ```
 
 ```python

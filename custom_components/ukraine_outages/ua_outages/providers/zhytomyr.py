@@ -15,11 +15,15 @@ settlements select, ``&naspunkt_id=`` the streets, and ``&vulica_id=…&all=1`` 
 for the street: settlement, street, houses ("49, 55, 53"), queue, subqueue and a note
 ("побутові споживачі" or "непобутові (юридичні) споживачі").
 
-The site tells automated clients from browsers and shows them another page: today's date and a
-fresh update time, but the same made-up hours every day, and a search that does not answer
-(``<!--1<br>-->`` in its markup; ``<!--0<br>-->`` on the real one; issue #20). We don't pass
-for a browser: such a page is ``SourceBlocked``, none of its hours are used, and the schedule
-comes from the open mirror outage-data-ua, which has Zhytomyr since 26.12.2026.
+The site tells clients apart by User-Agent and shows some of them, our own name included, another
+page: today's date and a fresh update time, but the same made-up hours every day, and a search that
+does not answer (issue #20). The operator lets programs read the schedule as ``curl/8`` (its answer
+by email, December 2026), so both the schedule and the search ask with that name.
+
+Before each day's table stands its number: ``<!--0<br>-->`` for today, ``<!--1<br>-->`` for tomorrow.
+The made-up page has a single table, today's, under the number of tomorrow's. Should the site show
+it to us again, it is ``SourceBlocked``, none of its hours are used, and the schedule comes from the
+open mirror outage-data-ua, which has Zhytomyr since 26.12.2026.
 """
 
 from __future__ import annotations
@@ -40,6 +44,8 @@ from .base import (
 from .dtek import OutageDataUa
 
 URL = "https://www.ztoe.com.ua/unhooking-search.php"
+#: The User-Agent the operator allows programs; for this site only.
+USER_AGENT = "curl/8"
 COLORS = {"#ffffff": Slot.ON, "#ff3333": Slot.OFF}
 _DATE_RE = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})")
 _UPDATED_RE = re.compile(r"Дата оновлення інформації\s{0,5}-\s{0,5}(\d{2}):(\d{2})\s{1,5}(\d{2})\.(\d{2})\.(\d{4})")
@@ -48,8 +54,8 @@ _BACKGROUND_RE = re.compile(r"background:\s{0,3}(#[0-9a-fA-F]{6})")
 _NOT_APPLIED_RE = re.compile(r"Графіки\s{1,3}погодинних\s{1,3}відключень[^.]{0,80}?не\s{1,3}діють", re.IGNORECASE)
 _EMERGENCY_RE = re.compile(r"аварійн", re.IGNORECASE)
 GROUPS = tuple(f"{q}.{s}" for q in range(1, 7) for s in (1, 2))
-_FOR_BOTS_RE = re.compile(r"<!--\s{0,3}1\s{0,3}<br>\s{0,3}-->")
-#: The made-up hours (the same on 21, 22, 25, 26 and 27.12.2026), in case the mark goes away.
+_DAY_NUMBER_RE = re.compile(r"<!--\s{0,3}([01])\s{0,3}<br>\s{0,3}-->")
+#: The made-up hours (the same on 21, 22, 25, 26 and 27.12.2026), in case the numbers go away.
 MADE_UP = {
     "1.1": ((12, 16), (20, 24)), "1.2": ((12, 16), (20, 22)),
     "2.1": ((6, 8), (16, 20)), "2.2": ((6, 8), (16, 20)),
@@ -70,6 +76,11 @@ def _made_up(day: date, groups: dict[str, tuple[Outage, ...]]) -> bool:
 BLOCKED = "Zhytomyr: the site shows automated clients made-up hours instead of the schedule"
 
 
+def _for_bots(page: str) -> bool:
+    """The page with made-up hours: tomorrow's number without today's."""
+    return set(_DAY_NUMBER_RE.findall(page)) == {"1"}
+
+
 def _not_applied(root: Node) -> bool:
     """The page announces that hourly schedules do not apply now."""
     return _NOT_APPLIED_RE.search(root.text(5000)) is not None
@@ -82,7 +93,7 @@ def _cells(row: Node) -> list[Node]:
 def parse(page: str, today: date | None = None) -> dict[date, DaySchedule]:
     """The tables by day; while schedules do not apply, ``today`` with every group's explanation
     (emergency outages) or nothing."""
-    if _FOR_BOTS_RE.search(page):
+    if _for_bots(page):
         raise SourceBlocked(BLOCKED)
     root = parse_html(page)
     updated = None
@@ -144,10 +155,7 @@ class Zhytomyr(Provider):
     page = URL
 
     async def fetch(self, http: Fetcher, now: datetime) -> dict[date, DaySchedule]:
-        # Zhutomyr don't want to work with bots. Technically Home Assistant is
-        # not a bot, it is user integration. So this will allow a HA user
-        # to get schedule
-        http.user_agent = "curl/8"
+        http.set_user_agent(USER_AGENT)
         resp = await http.get(URL)
         return await asyncio.to_thread(parse, resp.text("cp1251"), now.astimezone(KYIV).date())
 
@@ -237,6 +245,7 @@ class ZhytomyrLookup(AddressLookup):
         params = {name: require_id(id_) for name, id_ in zip(_SELECTS, path, strict=False)}
         if len(path) == 3:
             params["all"] = "1"  # every row, not the first ten
+        http.set_user_agent(USER_AGENT)
         return (await http.get(URL, params=params)).text("cp1251")
 
     async def options(self, http: Fetcher, path: Sequence[str], query: str) -> list[Choice]:
@@ -251,8 +260,8 @@ class ZhytomyrLookup(AddressLookup):
     @staticmethod
     def _check_answered(page: str, path: Sequence[str]) -> None:
         """The page shows what was asked as chosen; since 25.11.2026 the site may answer the same
-        page whatever is asked (what it shows to automated clients), and that is not "nothing found"."""
-        if _FOR_BOTS_RE.search(page):
+        page whatever is asked (the one with made-up hours), and that is not "nothing found"."""
+        if _for_bots(page):
             raise SearchUnavailable("Zhytomyr: the site's address search does not answer automated clients")
         if path and not _not_applied(parse_html(page)) and chosen(page, _SELECTS[0]) != path[0]:
             raise SearchUnavailable("Zhytomyr: the site's address search does not answer (same page for any district)")

@@ -24,7 +24,7 @@ import certifi
 from multidict import CIMultiDict
 from yarl import URL
 
-USER_AGENT = "ukraine-energy-monitor/0.7.11 (+https://github.com/fastiuk/ukraine-energy-monitor)"
+USER_AGENT = "ukraine-energy-monitor/0.7.12 (+https://github.com/fastiuk/ukraine-energy-monitor)"
 #: The biggest real page (a DTEK shutdowns page) is about 1 MB.
 MAX_BYTES = 5 * 1024 * 1024
 #: Never contacted, whatever a source declares: the aggressor's domains, where the occupation
@@ -137,6 +137,10 @@ class Fetcher:
         self._ports = frozenset(ports)
         self._timeout = aiohttp.ClientTimeout(total=timeout)
         self._max_bytes = max_bytes
+        self._user_agent = user_agent
+
+    def set_user_agent(self, user_agent: str) -> None:
+        """The User-Agent of this fetcher's next requests, for a source whose operator asks for a certain one."""
         self._user_agent = user_agent
 
     def allowed(self, url: str | URL) -> bool:

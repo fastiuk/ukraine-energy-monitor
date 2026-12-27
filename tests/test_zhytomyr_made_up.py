@@ -1,9 +1,11 @@
-"""Issue #20: Zhytomyroblenergo's site shows automated clients made-up hours under a fresh date."""
+"""Issue #20: Zhytomyroblenergo's site shows some clients made-up hours under a fresh date; the operator lets
+programs read the real schedule as curl/8."""
 
 import asyncio
 from datetime import date, datetime
 
 import pytest
+from conftest import FakeHttp
 
 from ua_outages import SourceBlocked, operator
 from ua_outages.models import KYIV
@@ -38,6 +40,27 @@ def test_a_page_for_automated_clients_is_not_a_schedule():
         zhytomyr.parse(page(1, REAL), DAY)
 
 
+def test_tomorrows_table_is_not_the_mark_of_a_made_up_page():
+    """The real page numbers its tables: 0 is today's, 1 is tomorrow's (published in the evening)."""
+    tomorrow = {"5.1": ((7, 10),)}
+    both = page(0, REAL) + page(1, tomorrow).replace("26.12.2026", "27.12.2026")
+    days = zhytomyr.parse(both, DAY)
+    assert list(days) == [DAY, date(2026, 12, 27)]
+    assert days[DAY].groups == zhytomyr.parse(page(0, REAL), DAY)[DAY].groups
+    [outage] = days[date(2026, 12, 27)].groups["5.1"]
+    assert (f"{outage.start:%H:%M}", f"{outage.end:%H:%M}") == ("07:00", "10:00")
+
+
+def test_the_site_is_asked_as_the_operator_allows():
+    body = page(0, REAL).encode("cp1251")
+    schedule, search = (FakeHttp({"/unhooking-search.php": body}) for _ in range(2))
+    now = datetime(2026, 12, 26, 13, 30, tzinfo=KYIV)
+    assert asyncio.run(zhytomyr.Zhytomyr().fetch(schedule, now))[DAY].groups["1.1"]
+    assert schedule.user_agent == "curl/8"
+    asyncio.run(zhytomyr.ZhytomyrLookup()._page(search, []))
+    assert search.user_agent == "curl/8"
+
+
 def test_made_up_hours_are_known_without_the_mark():
     with pytest.raises(SourceBlocked):
         zhytomyr.parse(page(0, zhytomyr.MADE_UP), DAY)
@@ -52,16 +75,9 @@ def test_the_real_page_is_read():
 
 
 def test_the_search_says_it_does_not_answer():
-    class Http:
-        async def get(self, url, **kwargs):
-            class Answer:
-                def text(self, encoding):
-                    return page(1, zhytomyr.MADE_UP)
-
-            return Answer()
-
+    http = FakeHttp({"/unhooking-search.php": page(1, zhytomyr.MADE_UP).encode("cp1251")})
     with pytest.raises(SearchUnavailable):
-        asyncio.run(zhytomyr.ZhytomyrLookup().options(Http(), [], ""))
+        asyncio.run(zhytomyr.ZhytomyrLookup().options(http, [], ""))
 
 
 def mirror_file(hours: dict) -> dict:
