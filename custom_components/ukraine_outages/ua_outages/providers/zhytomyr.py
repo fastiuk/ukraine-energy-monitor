@@ -144,6 +144,10 @@ class Zhytomyr(Provider):
     page = URL
 
     async def fetch(self, http: Fetcher, now: datetime) -> dict[date, DaySchedule]:
+        # Zhutomyr don't want to work with bots. Technically Home Assistant is
+        # not a bot, it is user integration. So this will allow a HA user
+        # to get schedule
+        http.user_agent = "curl/8"
         resp = await http.get(URL)
         return await asyncio.to_thread(parse, resp.text("cp1251"), now.astimezone(KYIV).date())
 
