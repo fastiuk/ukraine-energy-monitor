@@ -18,7 +18,8 @@ for the street: settlement, street, houses ("49, 55, 53"), queue, subqueue and a
 The site tells automated clients from browsers and shows them another page: today's date and a
 fresh update time, but the same made-up hours every day, and a search that does not answer
 (``<!--1<br>-->`` in its markup; ``<!--0<br>-->`` on the real one; issue #20). We don't pass
-for a browser: such a page is ``SourceBlocked``, and none of its hours are used.
+for a browser: such a page is ``SourceBlocked``, none of its hours are used, and the schedule
+comes from the open mirror outage-data-ua, which has Zhytomyr since 26.12.2026.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from ._html import Node, parse_html
 from .base import (
     AddressLookup, Choice, Kind, NotApplied, Provider, Resolution, SearchUnavailable, SourceBlocked, Step, fail,
 )
+from .dtek import OutageDataUa
 
 URL = "https://www.ztoe.com.ua/unhooking-search.php"
 COLORS = {"#ffffff": Slot.ON, "#ff3333": Slot.OFF}
@@ -144,6 +146,19 @@ class Zhytomyr(Provider):
     async def fetch(self, http: Fetcher, now: datetime) -> dict[date, DaySchedule]:
         resp = await http.get(URL)
         return await asyncio.to_thread(parse, resp.text("cp1251"), now.astimezone(KYIV).date())
+
+
+class ZhytomyrMirror(OutageDataUa):
+    """The mirror reads the same site, so it may be shown the made-up hours some day too."""
+
+    def __init__(self) -> None:
+        super().__init__("zhytomyr")
+
+    async def fetch(self, http: Fetcher, now: datetime) -> dict[date, DaySchedule]:
+        days = await super().fetch(http, now)
+        if any(_made_up(d, s.groups) for d, s in days.items()):
+            raise SourceBlocked("outage-data-ua: Zhytomyr's made-up hours instead of the schedule")
+        return days
 
 
 _SELECTS = ("rem_id", "naspunkt_id", "vulica_id")

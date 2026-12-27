@@ -43,7 +43,7 @@ Telegram-бот із сервера в Україні опитує джерел�
 | Дніпропетровська · ДТЕК | ДТЕК Дніпровські електромережі | [![dtek-dnem](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/dtek-dnem.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅ · резерв ✅ ❌ | [API](https://app.yasno.ua/api/blackout-service/public/shutdowns/regions/3/dsos/301/planned-outages) · резерв: [сторінка сайту](https://www.dtek-dnem.com.ua/ua/shutdowns), [неофіційне дзеркало](https://github.com/uapowerguardkit/outage-data-ua) | 🔎 |
 | Дніпропетровська · ЦЕК | Центральна енергетична компанія \(ЦЕК\) | [![cek](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/cek.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅ · резерв ✅ ❌ | [API](https://app.yasno.ua/api/blackout-service/public/shutdowns/regions/3/dsos/303/planned-outages) · резерв: [сторінка сайту](https://www.dtek-dnem.com.ua/ua/shutdowns), [неофіційне дзеркало](https://github.com/uapowerguardkit/outage-data-ua) | 🔎 |
 | Донецька | ДТЕК Донецькі електромережі | ![dtek-dem](https://img.shields.io/badge/-%D0%BD%D0%B5%20%D0%BF%D1%83%D0%B1%D0%BB%D1%96%D0%BA%D1%83%D1%94-lightgrey) | — | — |  |
-| Житомирська | Житомиробленерго | [![zhytomyr-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/zhytomyr-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅ | [сторінка сайту](https://www.ztoe.com.ua/unhooking-search.php) | 🔎 |
+| Житомирська | Житомиробленерго | [![zhytomyr-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/zhytomyr-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅ · резерв ❌ | [сторінка сайту](https://www.ztoe.com.ua/unhooking-search.php) · резерв: [неофіційне дзеркало](https://github.com/uapowerguardkit/outage-data-ua) | 🔎 |
 | Закарпатська | Закарпаттяобленерго | [![zakarpattia-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/zakarpattia-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅ | [картинка з сайту](https://api-outage-zakarpat-energy.inneti.net/api/options?option_key%5B%5D=pw_gpv_image_today&option_key%5B%5D=pw_gpv_image_tomorrow) |  |
 | Запорізька | Запоріжжяобленерго | [![zaporizhzhia-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/zaporizhzhia-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅ | [сторінка сайту](https://www.zoe.com.ua/outage/) |  |
 | Івано-Франківська | Прикарпаттяобленерго | [![prykarpattia-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/prykarpattia-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅ | API |  |
@@ -66,7 +66,7 @@ Telegram-бот із сервера в Україні опитує джерел�
 <!-- end of sources table -->
 
 Де і як береться графік кожного оператора — [docs/SOURCES.md](docs/SOURCES.md). Захист сайтів від
-ботів не обходимо: для Київщини, де сайт ДТЕК закритий, дані беруться з відкритого дзеркала
+ботів не обходимо: для Київщини й Житомирщини, де сайти закриті від програм, дані беруться з відкритого дзеркала
 [outage-data-ua](https://github.com/uapowerguardkit/outage-data-ua).
 
 ## Home Assistant
@@ -164,7 +164,7 @@ automation:
 ## Бібліотека `ua_outages`
 
 ```bash
-pip install "ukraine-energy-monitor @ https://github.com/fastiuk/ukraine-energy-monitor/archive/refs/tags/v0.7.10.tar.gz"
+pip install "ukraine-energy-monitor @ https://github.com/fastiuk/ukraine-energy-monitor/archive/refs/tags/v0.7.11.tar.gz"
 ```
 
 ```python

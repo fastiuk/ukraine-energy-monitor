@@ -28,7 +28,7 @@ from .providers.volyn import Volyn
 from .providers.yasno import Yasno, YasnoLookup
 from .providers.zakarpattia import Zakarpattia
 from .providers.zaporizhzhia import Zaporizhzhia
-from .providers.zhytomyr import Zhytomyr, ZhytomyrLookup
+from .providers.zhytomyr import Zhytomyr, ZhytomyrLookup, ZhytomyrMirror
 
 #: 6 queues × 2 subqueues, the layout almost every operator uses.
 STANDARD_GROUPS: tuple[str, ...] = tuple(f"{q}.{s}" for q in range(1, 7) for s in (1, 2))
@@ -134,9 +134,7 @@ OPERATORS: tuple[Operator, ...] = (
     ),
     Operator(
         "zhytomyr-oe", "Житомиробленерго", "zhytomyrska", "https://www.ztoe.com.ua/unhooking-search.php",
-        sources=(Zhytomyr(),),
-        note="Сайт Житомиробленерго не віддає справжнього графіка автоматичним запитам, тож тут його поки немає. "
-        "Дивіться графік на сайті оператора.",
+        sources=(Zhytomyr(), ZhytomyrMirror()),
         lookup=ZhytomyrLookup(),
     ),
     Operator(

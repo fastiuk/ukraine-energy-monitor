@@ -246,7 +246,7 @@ def parse_mirror(payload: Any, now: datetime, groups: GroupMap = plain_groups) -
 
 
 class OutageDataUa(Provider):
-    """github.com/uapowerguardkit/outage-data-ua (MIT): DTEK data for regions behind Imperva."""
+    """github.com/uapowerguardkit/outage-data-ua (MIT): other operators' data in DTEK's format, for sites closed to us."""
 
     hosts = frozenset({"raw.githubusercontent.com"})
     kind = Kind.PAGE
