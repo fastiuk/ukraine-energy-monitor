@@ -43,16 +43,18 @@ Home Assistant (раніше HACS).
 1. **[Відкрийте інтеграцію у своєму Home Assistant](https://my.home-assistant.io/redirect/marketplace_repository/?owner=fastiuk&repository=ukraine-energy-monitor&category=integration)** і натисніть «Завантажити».
    Або знайдіть «Графіки відключень світла» вручну: **Налаштування → Marketplace** (Home Assistant
    2026.11 і новіші) чи **HACS** (старіші).
-2. Перезапустіть Home Assistant.
-3. **[Додайте інтеграцію](https://my.home-assistant.io/redirect/config_flow_start/?domain=ukraine_outages)**:
+2. **[Додайте інтеграцію](https://my.home-assistant.io/redirect/config_flow_start/?domain=ukraine_outages)**:
    оберіть область і чергу — зі списку або за адресою. Для кількох черг додайте її кілька разів.
+3. Оновіть сторінку браузера й додайте картку: **Редагувати панель → Додати картку → Графік відключень**.
 
-Картка з'явиться сама: **Редагувати панель → Додати картку → Графік відключень**.
+Перезапускати Home Assistant після встановлення не треба. Перезапуск потрібен лише для оновлень: так
+влаштований Home Assistant, і він сам про це нагадає.
 
 <details>
 <summary>Встановити вручну та інші подробиці</summary>
 
-- Без Marketplace і HACS: скопіюйте `custom_components/ukraine_outages` у `config/custom_components/`.
+- Без Marketplace і HACS: скопіюйте `custom_components/ukraine_outages` у `config/custom_components/` і
+  перезапустіть Home Assistant.
 - Потрібен Home Assistant 2025.8 або новіший.
 - Графік перевіряється кожні 5 хвилин; інтервал змінюється в параметрах інтеграції (не частіше, ніж
   дозволяє джерело).
@@ -71,6 +73,7 @@ no account or API key, and its interface is in Ukrainian and English.
 
 Install it from the Marketplace (Home Assistant 2026.11 and later) or HACS: search for “Ukraine Power Outages”
 or [open it in your Home Assistant](https://my.home-assistant.io/redirect/marketplace_repository/?owner=fastiuk&repository=ukraine-energy-monitor&category=integration).
+Then add the integration and refresh the page to see the card. No restart is needed; only updates need one.
 
 </details>
 

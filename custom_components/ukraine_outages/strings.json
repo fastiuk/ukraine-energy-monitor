@@ -55,6 +55,9 @@
       "query_required": "Type what to search for.",
       "query_too_short": "Type at least two letters."
     },
+    "create_entry": {
+      "refresh_page": "No restart is needed. To find the **Outage schedule** card in the list of cards, refresh this page once (in the mobile app: close the app and open it again)."
+    },
     "abort": {
       "already_configured": "This group (or address) is already added.",
       "cannot_connect": "Could not reach the operator's directory. Try again later.",

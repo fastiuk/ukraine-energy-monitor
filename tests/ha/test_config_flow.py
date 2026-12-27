@@ -51,6 +51,7 @@ async def test_region_without_lookup_goes_straight_to_groups(hass: HomeAssistant
     assert result["title"] == "Київська · черга 3.2"
     assert result["data"] == {CONF_OPERATOR: "dtek-krem", CONF_GROUP: "3.2"}
     assert result["result"].unique_id == "dtek-krem:3.2"
+    assert result["description"] == "refresh_page"  # the first entry brings the card
 
 
 async def test_region_with_two_operators_and_the_group_menu(hass: HomeAssistant, mock_fetch) -> None:
@@ -133,6 +134,13 @@ async def test_address_in_no_group_aborts(hass: HomeAssistant, mock_fetch) -> No
         result = await _configure(hass, result, {CONF_QUERY: "1"})
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "no_group"
     assert result["description_placeholders"] == {"other": "Не входить"}
+
+
+async def test_only_the_first_entry_says_to_refresh_the_page(hass: HomeAssistant, mock_fetch, config_entry) -> None:
+    config_entry.add_to_hass(hass)
+    result = await _configure(hass, await _start(hass), {CONF_REGION: "kyivska"})
+    result = await _configure(hass, result, {CONF_GROUP: "1.1"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY and result["description"] is None
 
 
 async def test_same_group_twice_aborts(hass: HomeAssistant, mock_fetch, config_entry) -> None:

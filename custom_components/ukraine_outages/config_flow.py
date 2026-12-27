@@ -242,7 +242,10 @@ class OutagesConfigFlow(ConfigFlow, domain=DOMAIN):
         if op.by_address:
             data[CONF_ADDRESS] = self._address
             data[CONF_ADDRESS_LABEL] = self._address_label
-        return self.async_create_entry(title=entry_title(op, group, self._address_label if op.by_address else None), data=data)
+        # The card's script comes with the first entry, but a page that is already open doesn't load it.
+        first = not self._async_current_entries()
+        title = entry_title(op, group, self._address_label if op.by_address else None)
+        return self.async_create_entry(title=title, data=data, description="refresh_page" if first else None)
 
     # Helpers
 
