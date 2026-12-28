@@ -192,6 +192,9 @@ class AddressLookup(ABC):
     min_query: ClassVar[int] = 2
     #: Like ``Provider.ukraine_only``: the site does not answer connections from abroad.
     ukraine_only: ClassVar[bool] = False
+    #: The operator has no directory to choose from: every step takes what was typed, and only the
+    #: whole address is looked up. "Nothing found" at the house may mean the town or the street.
+    free_text: ClassVar[bool] = False
     steps: tuple[Step, ...] = ()
 
     @property

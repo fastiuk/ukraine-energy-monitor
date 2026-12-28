@@ -49,7 +49,7 @@ class Call:
 class FakeHttp:
     """Stands in for ``Fetcher``: answers by URL suffix from fixtures and records every request.
 
-    A route's value is the body (str or bytes), or a function of the call returning it;
+    A route's value is the body (str or bytes) or (status, body), or a function of the call returning it;
     ``None`` or an unknown URL is an HTTP 404.
     """
 
@@ -64,10 +64,10 @@ class FakeHttp:
     async def get(self, url, *, params=None, headers=None):
         return self._answer(Call("GET", url, dict(params or {}), {}, dict(headers or {})))
 
-    async def post(self, url, *, data=None, params=None, headers=None):
-        return self._answer(Call("POST", url, dict(params or {}), dict(data or {}), dict(headers or {})))
+    async def post(self, url, *, data=None, params=None, headers=None, answers=()):
+        return self._answer(Call("POST", url, dict(params or {}), dict(data or {}), dict(headers or {})), answers)
 
-    def _answer(self, call: Call) -> Response:
+    def _answer(self, call: Call, answers=()) -> Response:
         self.calls.append(call)
         for suffix, body in self.routes.items():
             if call.url.endswith(suffix):
@@ -75,8 +75,11 @@ class FakeHttp:
                     body = body(call)
                 if body is None:
                     break
+                status, body = body if isinstance(body, tuple) else (200, body)
+                if status >= 400 and status not in answers:
+                    raise FetchError(f"{call.method} {call.url}?secret=1: HTTP {status}")
                 raw = body if isinstance(body, bytes) else body.encode()
-                return Response(call.url, 200, CIMultiDict(), raw, "utf-8")
+                return Response(call.url, status, CIMultiDict(), raw, "utf-8")
         raise FetchError(f"{call.method} {call.url}?secret=1: HTTP 404")
 
 

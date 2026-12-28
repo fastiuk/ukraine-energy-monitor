@@ -53,6 +53,7 @@ ADDRESSES = {
     "poltava-oe": ["Полтавська об", "Полтава", "Соборності", "10"],
     "zhytomyr-oe": ["Житомирський", "Житомир", "Київська", "5"],
     "ternopil-oe": ["Тернопіль", "Руська", "1"],
+    "prykarpattia-oe": ["м. Івано-Франківськ", "вул. Індустріальна", "34"],  # the oblenergo's own office
     "khmelnytskyi-oe": ["Хмельницький", "Храновського", "11А"],  # the oblenergo's own office
 }
 

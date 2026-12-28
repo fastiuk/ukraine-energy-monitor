@@ -13,7 +13,7 @@ import re
 import ssl
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
@@ -24,7 +24,7 @@ import certifi
 from multidict import CIMultiDict
 from yarl import URL
 
-USER_AGENT = "ukraine-energy-monitor/0.7.13 (+https://github.com/fastiuk/ukraine-energy-monitor)"
+USER_AGENT = "ukraine-energy-monitor/0.7.14 (+https://github.com/fastiuk/ukraine-energy-monitor)"
 #: The biggest real page (a DTEK shutdowns page) is about 1 MB.
 MAX_BYTES = 5 * 1024 * 1024
 #: Never contacted, whatever a source declares: the aggressor's domains, where the occupation
@@ -168,8 +168,9 @@ class Fetcher:
         data: Mapping[str, str] | None = None,
         params: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
+        answers: Collection[int] = (),
     ) -> Response:
-        return await self.request("POST", url, params=params, data=data, headers=headers)
+        return await self.request("POST", url, params=params, data=data, headers=headers, answers=answers)
 
     async def _open(self, method: str, target: URL, **options: Any) -> aiohttp.ClientResponse:
         """The response to a request, sent once more on a fresh connection when a GET finds the
@@ -190,7 +191,10 @@ class Fetcher:
         params: Mapping[str, str] | None = None,
         data: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
+        answers: Collection[int] = (),
     ) -> Response:
+        """``answers``: error statuses this source answers with on purpose (a search that says 404
+        for "no such address"); the caller checks their body, any other error status raises."""
         request_headers = {"User-Agent": self._user_agent, **(headers or {})}
         target = URL(url)
         for _ in range(MAX_REDIRECTS + 1):
@@ -217,7 +221,7 @@ class Fetcher:
                         if resp.status == 303 or (resp.status in (301, 302) and method == "POST"):
                             method, data = "GET", None
                         continue
-                    if resp.status >= 400:
+                    if resp.status >= 400 and resp.status not in answers:
                         raise FetchError(f"{method} {resp.url}: HTTP {resp.status}")
                     body = bytearray()
                     async for chunk in resp.content.iter_chunked(64 * 1024):
@@ -344,6 +348,7 @@ class CachingFetcher(Fetcher):
         params: Mapping[str, str] | None = None,
         data: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
+        answers: Collection[int] = (),
     ) -> Response:
         key = (
             method,
@@ -351,6 +356,7 @@ class CachingFetcher(Fetcher):
             tuple(sorted((params or {}).items())),
             tuple(sorted((data or {}).items())),
             tuple(sorted((headers or {}).items())),
+            tuple(sorted(answers)),
         )
         if (cached := self._cache.get(key)) is not None:
             return cached
@@ -358,6 +364,6 @@ class CachingFetcher(Fetcher):
             # Another search may have fetched the same thing while this one waited.
             if (cached := self._cache.get(key)) is not None:
                 return cached
-            response = await super().request(method, url, params=params, data=data, headers=headers)
+            response = await super().request(method, url, params=params, data=data, headers=headers, answers=answers)
         self._cache.put(key, response)
         return response

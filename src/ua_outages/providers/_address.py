@@ -120,6 +120,10 @@ def fold(text: str) -> str:
     return unicodedata.normalize("NFKC", text).casefold().translate(_APOSTROPHES)
 
 
+def plain_apostrophes(text: str) -> str:
+    return text.translate(_APOSTROPHES)
+
+
 def compact(text: str) -> str:
     """Letters and digits only: "10-А" and "10 а" both become "10а"."""
     return _NON_WORD_RE.sub("", fold(text))

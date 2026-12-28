@@ -52,6 +52,7 @@
     "error": {
       "cannot_connect": "Could not reach the operator's site. Try again later.",
       "not_found": "Nothing found. Check the spelling or type less.",
+      "address_not_found": "No such address. Check the house number; if the town or the street is misspelt, start adding again.",
       "query_required": "Type what to search for.",
       "query_too_short": "Type at least two letters."
     },

@@ -157,7 +157,8 @@ class OutagesConfigFlow(ConfigFlow, domain=DOMAIN):
                     errors["base"] = "cannot_connect"
                 else:
                     if not choices:
-                        errors[CONF_QUERY] = "not_found"
+                        # Without a directory the town and the street were not checked until now.
+                        errors[CONF_QUERY] = "address_not_found" if lookup.free_text and step.house else "not_found"
                     elif len(choices) == 1:
                         return await self._chosen(choices[0])
                     else:

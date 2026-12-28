@@ -211,6 +211,19 @@ def test_fetcher_follows_redirects_on_the_same_host():
 
 
 
+def test_error_statuses_are_answers_only_where_a_source_says_so():
+    """A search that answers 404 for "no such address"; asked for nowhere else, every one raises."""
+
+    async def handler(request):
+        return web.Response(status=int(request.path[1:]), text="body")
+
+    resp = asyncio.run(_serve(handler, lambda f, base: f.post(base + "/404", answers=(404,))))
+    assert resp.status == 404 and resp.text() == "body"
+    for path, answers in (("/404", ()), ("/500", (404,)), ("/403", (404,))):
+        with pytest.raises(FetchError, match="HTTP " + path[1:]):
+            asyncio.run(_serve(handler, lambda f, base, p=path, a=answers: f.post(base + p, answers=a)))
+
+
 def test_fetcher_retries_a_get_once_on_a_dropped_connection():
     """A kept-alive connection the site has closed fails the write ("Cannot write to closing
     transport", Khmelnytskyi), which aiohttp does not retry: one such drop is not an outage."""

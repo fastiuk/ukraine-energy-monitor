@@ -12,7 +12,7 @@ from conftest import FakeHttp, address_bytes, address_fixture, kyiv, spans, work
 from multidict import CIMultiDict
 
 from ua_outages import Choice, Resolution, operator
-from ua_outages.http import CachingFetcher, Response, ResponseCache, Throttle, redact
+from ua_outages.http import CachingFetcher, FetchError, Response, ResponseCache, Throttle, redact
 from ua_outages.models import KYIV
 from ua_outages.providers import khmelnytskyi, ternopil
 from ua_outages.providers._address import (
@@ -30,6 +30,7 @@ from ua_outages.providers.khmelnytskyi import KhmelnytskyiLookup, houses, resolu
 from ua_outages.providers.loe import LoeLookup, parse_cities
 from ua_outages.providers.mykolaiv import MykolaivLookup
 from ua_outages.providers.poltava import PoltavaLookup
+from ua_outages.providers.prykarpattia import PrykarpattiaLookup, house, parse_search, place
 from ua_outages.providers.base import SearchUnavailable
 from ua_outages.providers.zhytomyr import ZhytomyrLookup
 
@@ -569,3 +570,74 @@ def test_caching_fetcher_asks_once_and_spaces_requests():
     asyncio.run(scenario())
     assert [path for path, _ in hits] == ["/streets?q=a", "/streets?q=b"]
     assert hits[1][1] - hits[0][1] >= 0.19
+
+
+def prykarpattia_http(status=200, name="one"):
+    return FakeHttp({"/schedule-by-search": (status, address_fixture(f"prykarpattia_{name}.json"))})
+
+
+def test_prykarpattia_lookup_asks_only_for_the_whole_address():
+    """No directory: town and street are taken as typed, the house step asks the site."""
+    lookup, http = operator("prykarpattia-oe").lookup, prykarpattia_http()
+    assert run(lookup.options(http, [], "м. Калуш")) == [Choice("Калуш", "Калуш")]
+    assert run(lookup.options(http, ["Калуш"], "вул. Грушевського")) == [Choice("Грушевського", "Грушевського")]
+    assert run(lookup.options(http, [], "")) == [] and http.calls == []
+    assert run(lookup.options(http, ["Калуш", "Грушевського"], "буд. 1")) == [Choice("1", "1")]
+    assert run(lookup.resolve(http, ["Калуш", "Грушевського", "1"])) == Resolution(("3.1",))
+    asked = {"accountNumber": "", "userSearchChoice": "pob", "address": "Калуш,Грушевського,1"}
+    assert [(c.method, c.url, c.data) for c in http.calls] == [
+        ("POST", "https://be-svitlo.oe.if.ua/schedule-by-search", asked)
+    ] * 2
+
+
+def test_prykarpattia_lookup_several_queues_and_no_such_address():
+    lookup = PrykarpattiaLookup()
+    path = ["Івано-Франківськ", "Незалежності", "10"]
+    assert run(lookup.resolve(prykarpattia_http(300, "many"), path)).groups == ("1.1", "1.2")
+    nowhere = prykarpattia_http(404, "none")
+    assert run(lookup.options(nowhere, path[:2], "99999")) == []
+    with pytest.raises(ValueError):
+        run(lookup.resolve(nowhere, [*path[:2], "99999"]))
+    with pytest.raises(ValueError):
+        run(lookup.resolve(nowhere, path[:2]))
+
+
+def test_prykarpattia_a_broken_search_is_not_a_missing_address():
+    """404 means "no such address" only in the search's own words; anything else is a failure."""
+    path = ["Калуш", "Грушевського"]
+    for answer in ((404, "<html>Not Found</html>"), (404, '{"error": "Not Found"}'), (404, "[]"), (500, "{}")):
+        with pytest.raises(FetchError):
+            run(PrykarpattiaLookup().options(FakeHttp({"/schedule-by-search": answer}), path, "1"))
+    good = {"note": "x", "hasQueue": "yes", "queue": "3", "subQueue": "1"}
+    assert parse_search(200, {"current": good}).groups == ("3.1",)
+    for bad in (
+        {**good, "queue": "9"},
+        {**good, "queue": None},
+        {**good, "hasQueue": "?"},
+        {**good, "note": None},
+        {**good, "hasQueue": "many"},
+        {**good, "hasQueue": "many", "possibleQueues": ["1.1"] * 100},
+        {**good, "hasQueue": "many", "possibleQueues": [["1.1"], None, 7]},
+    ):
+        with pytest.raises(SourceFormatError):
+            parse_search(200, {"current": bad})
+    many = {"note": "", "hasQueue": "many", "possibleQueues": ["6.2", "1.1", "6.2", "<b>", "9.9"]}
+    assert parse_search(300, {"current": many}).groups == ("6.2", "1.1")
+
+
+def test_prykarpattia_typed_text_becomes_a_name_or_a_house():
+    assert place("м. Івано Франківськ") == place("івано–франківськ") == "Івано-Франківськ"
+    assert place("с. Кам’янка") == "Кам'янка" and place("вулиця 8 Березня") == "8 Березня"
+    assert house("136-а") == house("буд. 136 А") == house("№136а") == "136А"
+    assert house("4/1") == "4/1" and house("10-12") == "10-12"
+    # A comma would shift the parts of the address; the rest is nothing a name has.
+    for hostile in ("Калуш,Грушевського", "%", "_", "Кал_ш", "Калу%", "", "  ", "-", "а&accountNumber=1", "x;y", "<b>", "а" + chr(92) + "б"):
+        assert place(hostile) is None, hostile
+    for hostile in ("", "А", "1,2", "1%", "1&x=2", "1_"):
+        assert house(hostile) is None, hostile
+    http = prykarpattia_http()
+    for path in (["Калуш,x", "Грушевського", "1"], ["Калуш", "%", "1"], ["Калуш", "Грушевського", "1,2"]):
+        with pytest.raises(ValueError):
+            run(PrykarpattiaLookup().resolve(http, path))
+    assert http.calls == []
+

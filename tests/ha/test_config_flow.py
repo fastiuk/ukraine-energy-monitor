@@ -211,3 +211,18 @@ async def test_address_without_a_group_for_now_says_why(hass: HomeAssistant, moc
         result = await _configure(hass, result, {CONF_QUERY: "1"})
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "no_group_now"
     assert result["description_placeholders"] == {"reason": r"Чергу видно лише тоді, коли діють графіки \[детальніше\]\(https\://evil.example\)"}
+
+
+async def test_without_a_directory_a_missing_house_may_be_a_wrong_street(hass: HomeAssistant, mock_fetch) -> None:
+    """Prykarpattia: the town and the street are checked only with the house, and the form says so."""
+    answers = [[Choice("Калуш", "Калуш")], [Choice("Нема", "Нема")], [], [Choice("1", "1")]]
+    options, resolve = _lookup("prykarpattia-oe", answers, Resolution(("3.1",)))
+    with options, resolve:
+        result = await _configure(hass, await _start(hass), {CONF_REGION: "ivano-frankivska"})
+        result = await _configure(hass, result, {"next_step_id": "address"})
+        for query in ("Калуш", "Нема", "99999"):
+            result = await _configure(hass, result, {CONF_QUERY: query})
+        assert result["errors"] == {CONF_QUERY: "address_not_found"}
+        result = await _configure(hass, result, {CONF_QUERY: "1"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY and result["data"][CONF_GROUP] == "3.1"
+

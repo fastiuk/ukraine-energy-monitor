@@ -20,7 +20,7 @@ from .providers.kirovohrad import Kirovohrad
 from .providers.loe import Loe, LoeLookup
 from .providers.mykolaiv import Mykolaiv, MykolaivLookup
 from .providers.poltava import Poltava, PoltavaLookup
-from .providers.prykarpattia import Prykarpattia
+from .providers.prykarpattia import Prykarpattia, PrykarpattiaLookup
 from .providers.rivne import Rivne
 from .providers.sumy_news import SumyNews
 from .providers.ternopil import Ternopil, TernopilLookup
@@ -151,6 +151,7 @@ OPERATORS: tuple[Operator, ...] = (
     Operator(
         "prykarpattia-oe", "Прикарпаттяобленерго", "ivano-frankivska", "https://svitlo.oe.if.ua",
         sources=(Prykarpattia(),),
+        lookup=PrykarpattiaLookup(),
     ),
     Operator(
         "kirovohrad-oe", "Кіровоградобленерго", "kirovohradska", "https://kiroe.com.ua/electricity-blackout",

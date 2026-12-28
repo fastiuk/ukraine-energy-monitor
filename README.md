@@ -30,7 +30,7 @@ Home Assistant (раніше HACS).
 - 📅 **Графік на сьогодні й завтра**: на картці, в календарі й сенсорах
 - 🔔 **Сповіщення**: перед відключенням, коли світло мають дати, коли графік змінили
 - 🤖 **Автоматизації**: зарядити павербанк, підігріти бойлер, вимкнути техніку заздалегідь
-- 🏠 **Черга за адресою**, якщо ви її не знаєте (для 9 операторів)
+- 🏠 **Черга за адресою**, якщо ви її не знаєте (для 10 операторів)
 - 🔓 **Без реєстрації, ключів і особового рахунку**
 
 <p align="center">
@@ -93,7 +93,7 @@ Then add the integration and refresh the page to see the card. No restart is nee
 | Житомирська | [![zhytomyr-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/zhytomyr-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅&nbsp;[сайт](https://www.ztoe.com.ua/unhooking-search.php) | ❌&nbsp;[дзеркало](https://github.com/uapowerguardkit/outage-data-ua) | 🔎 | Житомиробленерго |
 | Закарпатська | [![zakarpattia-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/zakarpattia-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅&nbsp;[картинка](https://api-outage-zakarpat-energy.inneti.net/api/options?option_key%5B%5D=pw_gpv_image_today&option_key%5B%5D=pw_gpv_image_tomorrow) | — |  | Закарпаттяобленерго |
 | Запорізька | [![zaporizhzhia-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/zaporizhzhia-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅&nbsp;[сайт](https://www.zoe.com.ua/outage/) | — |  | Запоріжжяобленерго |
-| Івано-Франківська | [![prykarpattia-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/prykarpattia-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅&nbsp;[API](https://be-svitlo.oe.if.ua/schedule-by-queue?queue=1.1) | — |  | Прикарпаттяобленерго |
+| Івано-Франківська | [![prykarpattia-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/prykarpattia-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅&nbsp;[API](https://be-svitlo.oe.if.ua/schedule-by-queue?queue=1.1) | — | 🔎 | Прикарпаттяобленерго |
 | Кіровоградська | [![kirovohrad-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/kirovohrad-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅&nbsp;[Telegram](https://t.me/s/SvitloKropyvnytskyiMisto) | ✅&nbsp;[Telegram](https://t.me/s/SvitloOleksandriyskohoRaionu) |  | Кіровоградобленерго |
 | Луганська | ![luhansk-leo](https://img.shields.io/badge/-%D0%BD%D0%B5%20%D0%BF%D1%83%D0%B1%D0%BB%D1%96%D0%BA%D1%83%D1%94-lightgrey) | — | — |  | Луганське енергетичне об'єднання |
 | Львівська | [![lviv-oe](https://raw.githubusercontent.com/fastiuk/ukraine-energy-monitor-status/main/lviv-oe.svg)](https://github.com/fastiuk/ukraine-energy-monitor-status#readme) | ✅&nbsp;[API](https://api.loe.lviv.ua/api/menus?page=1&type=photo-grafic) | — | 🔎 | Львівобленерго |

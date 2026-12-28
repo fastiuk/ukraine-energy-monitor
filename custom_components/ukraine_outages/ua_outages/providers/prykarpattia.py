@@ -9,20 +9,34 @@
 Like the site: a queue with intervals has outages, an empty list on a listed day means power
 all day, a missing queue means no data. A response may carry more queues than asked for;
 only the queues still missing are requested.
+
+The queue of an address, as the site's own form asks for it: ``POST /schedule-by-search`` with
+``accountNumber=&userSearchChoice=pob&address=<town>,<street>,<house>`` →
+
+    200 {"current": {"hasQueue": "yes", "queue": "4", "subQueue": "1", "note": "…"}, "schedule": […]}
+    300 {"current": {"hasQueue": "many", "possibleQueues": ["1.1", "1.2"], …}}
+    404 {"current": {"queue": "", "note": "Інформація по вказаній адресі … не знайдена"}}
+
+There is no directory of towns or streets. Case does not matter; town and street match by any part
+of the name, without "м." or "вул."; the house matches whole, its letter written without a hyphen
+("136А").
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Any
 
 from ..http import Fetcher
 from ..models import KYIV, DaySchedule, Outage
+from ._address import clean_query, normalize_group, plain_apostrophes, strip_kind
 from ._text import parse_intervals
-from .base import Kind, Provider, fail
+from .base import AddressLookup, Choice, Kind, Provider, Resolution, Step, fail
 
 URL = "https://be-svitlo.oe.if.ua/schedule-by-queue"
+SEARCH_URL = "https://be-svitlo.oe.if.ua/schedule-by-search"
 GROUPS = tuple(f"{q}.{s}" for q in range(1, 7) for s in (1, 2))
 _DATE_RE = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})")
 _STAMP_RE = re.compile(r"(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2})")
@@ -99,3 +113,84 @@ class Prykarpattia(Provider):
             if not schedules:
                 break  # nothing published for any day
         return dict(sorted(schedules.items()))
+
+
+#: What may go into a search: no commas (they part town, street and house) and nothing a name or a
+#: house number never has.
+_NAME_RE = re.compile(r"[^\W_](?:[^\W_]|[ .'()/-])*")
+_HOUSE_RE = re.compile(r"[0-9](?:[^\W_]|[ ./-])*")
+_DASHES = str.maketrans(dict.fromkeys("‐‑‒–—−", "-"))
+#: "136-А", "136 а": the site knows them as "136А".
+_HOUSE_LETTER_RE = re.compile(r"(?<=[0-9])[ -]+(?=[^\W\d_])")
+#: The oblast's centre is often typed without its hyphen, which the site does not find.
+_CENTRE_RE = re.compile(r"івано[ -]*франківськ", re.IGNORECASE)
+
+
+def place(text: str) -> str | None:
+    """A town or street as the site searches for it, or None when it can't be a name."""
+    name = strip_kind(plain_apostrophes(clean_query(text)).translate(_DASHES))
+    if _CENTRE_RE.fullmatch(name):
+        return "Івано-Франківськ"
+    return name if _NAME_RE.fullmatch(name) else None
+
+
+def house(text: str) -> str | None:
+    """ "буд. 136-а" → "136А"; None when it can't be a house number."""
+    typed = strip_kind(clean_query(text).translate(_DASHES)).lstrip("№ ")
+    number = _HOUSE_LETTER_RE.sub("", typed).upper()
+    return number if _HOUSE_RE.fullmatch(number) else None
+
+
+def parse_search(status: int, payload: Any) -> Resolution | None:
+    """The queues of an address; None when the site knows no such address."""
+    current = payload.get("current") if isinstance(payload, dict) else None
+    if not isinstance(current, dict) or not isinstance(current.get("note"), str):
+        fail("Prykarpattia: unexpected answer to an address search")
+    if current.get("hasQueue") == "many":
+        possible = current.get("possibleQueues")
+        if not isinstance(possible, list) or not possible or len(possible) > 2 * len(GROUPS):
+            fail("Prykarpattia: many queues, but none named")
+        values = possible
+    elif current.get("hasQueue") == "yes":
+        values = [f"{current.get('queue')}.{current.get('subQueue')}"]
+    elif status == 404:
+        return None
+    else:
+        fail("Prykarpattia: neither a queue nor \"not found\"")
+    groups = tuple(dict.fromkeys(g for v in values if (g := normalize_group(v)) in GROUPS))
+    if not groups:
+        fail("Prykarpattia: unknown queues")
+    return Resolution(groups)
+
+
+class PrykarpattiaLookup(AddressLookup):
+    hosts = frozenset({"be-svitlo.oe.if.ua"})
+    request_gap = 1.0
+    free_text = True
+    steps = (
+        Step("Напишіть повну назву населеного пункту", "Калуш"),
+        Step("Напишіть назву вулиці (якщо вона на честь людини, лише прізвище)", "Грушевського"),
+        Step("Напишіть номер будинку", "1", house=True),
+    )
+
+    async def _search(self, http: Fetcher, path: Sequence[str]) -> Resolution | None:
+        town, street, number = place(path[0]), place(path[1]), house(path[2])
+        if not (town and street and number):
+            raise ValueError("not an address")
+        data = {"accountNumber": "", "userSearchChoice": "pob", "address": f"{town},{street},{number}"}
+        resp = await http.post(SEARCH_URL, data=data, headers={"Accept": "application/json"}, answers=(404,))
+        return parse_search(resp.status, resp.json())
+
+    async def options(self, http: Fetcher, path: Sequence[str], query: str) -> list[Choice]:
+        if len(path) < 2:
+            return [Choice(name, name)] if (name := place(query)) else []
+        if (number := house(query)) is None or await self._search(http, [*path, number]) is None:
+            return []
+        return [Choice(number, number)]
+
+    async def resolve(self, http: Fetcher, path: Sequence[str]) -> Resolution:
+        if len(path) != len(self.steps):
+            raise ValueError("incomplete address")
+        if (found := await self._search(http, path)) is None:
+            raise ValueError("no such address")
+        return found
