@@ -50,6 +50,16 @@ def _cells(row: Node) -> list[Node]:
     return [c for c in row.children if isinstance(c, Node) and c.tag == "td"]
 
 
+def _day(text: str) -> date | None:
+    """The day of a table's header, if it is exactly a date."""
+    if not (m := _DATE_RE.fullmatch(text)):
+        return None
+    try:
+        return date(int(m[3]), int(m[2]), int(m[1]))
+    except ValueError:
+        return None
+
+
 def parse(page: str, today: date | None = None) -> dict[date, DaySchedule]:
     """The tables by day; while schedules do not apply, ``today`` with every group's explanation
     (emergency outages) or nothing."""
@@ -62,50 +72,37 @@ def parse(page: str, today: date | None = None) -> dict[date, DaySchedule]:
             pass
 
     days: dict[date, tuple[dict[str, tuple[Outage, ...]], dict[str, str]]] = {}
-    for table in root.find_all("table"):
-        day: date | None = None
-        # Layout tables contain the schedule table; process each row only in its own table.
-        for row in table.find_all("tr", nested=False):
-            cells = _cells(row)
-            # An unsupported date-bearing header must not leave the previous day active.
-            header = next(
-                (
-                    c for c in cells
-                    if c.find("table") is None
-                    and (c.attrs.get("colspan") == "48" or _DATE_RE.search(c.text(100)))
-                ),
-                None,
-            )
-            if header is not None:
-                if header.attrs.get("colspan") != "48" or not (m := _DATE_RE.fullmatch(header.text())):
-                    fail(f"Zhytomyr: invalid date header {header.text()!r}")
-                try:
-                    day = date(int(m[3]), int(m[2]), int(m[1]))
-                except ValueError:
-                    fail(f"Zhytomyr: invalid date {header.text()!r}")
-                days.setdefault(day, ({}, {}))
-                continue
-            label = next(
-                (
-                    c.text()
-                    for c in cells
-                    if _GROUP_RE.fullmatch(c.text()) and any("pidcherga_id" in a.attrs.get("href", "") for a in c.find_all("a"))
-                ),
-                None,
-            )
-            if label is None:
-                continue
-            if day is None:
-                fail("Zhytomyr: schedule row has no date header")
-            groups, unknown = days[day]
-            if label in groups or label in unknown:
-                fail(f"Zhytomyr: duplicate group {label!r} for {day}")
-            colors = [m[1].lower() for c in cells if (m := _BACKGROUND_RE.search(c.attrs.get("style", "")))]
-            states = [COLORS.get(color) for color in colors[-48:]]
-            if len(states) != 48 or None in states:
-                unknown[label] = "Нерозпізнаний графік"
-            else:
-                groups[label] = outages_from_slots(day, states)  # type: ignore[arg-type]
+    day: date | None = None
+    for row in root.iter():
+        if row.tag == "table":
+            day = None  # a date is for the rows of its own table
+        if row.tag != "tr":
+            continue
+        cells = _cells(row)
+        label = next(
+            (
+                c.text()
+                for c in cells
+                if _GROUP_RE.fullmatch(c.text()) and any("pidcherga_id" in a.attrs.get("href", "") for a in c.find_all("a"))
+            ),
+            None,
+        )
+        if label is None:
+            # A date we can't read ends the day above it all the same: the rows below are not that day's.
+            if dated := next((text for c in cells if _DATE_RE.search(text := c.text(100))), None):
+                day = _day(dated)
+            continue
+        if day is None:
+            fail("Zhytomyr: schedule rows without a date we can read")
+        groups, unknown = days.setdefault(day, ({}, {}))
+        if label in groups or label in unknown:
+            fail(f"Zhytomyr: queue {label} twice for {day}")
+        colors = [m[1].lower() for c in cells if (m := _BACKGROUND_RE.search(c.attrs.get("style", "")))]
+        states = [COLORS.get(color) for color in colors[-48:]]
+        if len(states) != 48 or None in states:
+            unknown[label] = "Нерозпізнаний графік"
+        else:
+            groups[label] = outages_from_slots(day, states)  # type: ignore[arg-type]
     if not days:
         if _not_applied(root):
             if today is not None and _EMERGENCY_RE.search(root.text(5000)):
