@@ -90,6 +90,16 @@ def _cells(row: Node) -> list[Node]:
     return [c for c in row.children if isinstance(c, Node) and c.tag == "td"]
 
 
+def _day(text: str) -> date | None:
+    """The day of a table's header, if it is exactly a date."""
+    if not (m := _DATE_RE.fullmatch(text)):
+        return None
+    try:
+        return date(int(m[3]), int(m[2]), int(m[1]))
+    except ValueError:
+        return None
+
+
 def parse(page: str, today: date | None = None) -> dict[date, DaySchedule]:
     """The tables by day; while schedules do not apply, ``today`` with every group's explanation
     (emergency outages) or nothing."""
@@ -105,16 +115,12 @@ def parse(page: str, today: date | None = None) -> dict[date, DaySchedule]:
 
     days: dict[date, tuple[dict[str, tuple[Outage, ...]], dict[str, str]]] = {}
     day: date | None = None
-    for row in root.find_all("tr"):
-        cells = _cells(row)
-        header = next((c for c in cells if c.attrs.get("colspan") == "48"), None)
-        if header is not None and (m := _DATE_RE.fullmatch(header.text())):
-            try:
-                day = date(int(m[3]), int(m[2]), int(m[1]))
-            except ValueError:
-                fail(f"Zhytomyr: invalid date {header.text()!r}")
-            days.setdefault(day, ({}, {}))
+    for row in root.iter():
+        if row.tag == "table":
+            day = None  # a date is for the rows of its own table
+        if row.tag != "tr":
             continue
+        cells = _cells(row)
         label = next(
             (
                 c.text()
@@ -123,10 +129,17 @@ def parse(page: str, today: date | None = None) -> dict[date, DaySchedule]:
             ),
             None,
         )
-        if label is None or day is None:
+        if label is None:
+            # A date we can't read ends the day above it all the same: the rows below are not that day's.
+            if dated := next((text for c in cells if _DATE_RE.search(text := c.text(100))), None):
+                day = _day(dated)
             continue
+        if day is None:
+            fail("Zhytomyr: schedule rows without a date we can read")
+        groups, unknown = days.setdefault(day, ({}, {}))
+        if label in groups or label in unknown:
+            fail(f"Zhytomyr: queue {label} twice for {day}")
         colors = [m[1].lower() for c in cells if (m := _BACKGROUND_RE.search(c.attrs.get("style", "")))]
-        groups, unknown = days[day]
         states = [COLORS.get(color) for color in colors[-48:]]
         if len(states) != 48 or None in states:
             unknown[label] = "Нерозпізнаний графік"
