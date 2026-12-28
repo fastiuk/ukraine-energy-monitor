@@ -129,6 +129,7 @@ class Ternopil(AddressSource):
     min_interval = 300
     request_gap = 1.0
     kind = Kind.API
+    page = "https://poweron.toe.com.ua"  # the API answers only for an address and current dates
     probe = "1032/10035/1"  # Тернопіль, вул. Руська, 1: the example the address lookup shows
 
     def valid_address(self, address: str) -> bool:

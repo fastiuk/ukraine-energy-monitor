@@ -79,8 +79,8 @@ class Provider(ABC):
     hours_on_picture: ClassVar[bool] = False
     #: What the schedule is read from.
     kind: ClassVar[Kind] = Kind.PAGE
-    #: A public address of what is read, when it is the same for every fetch (no queue or
-    #: address in it); ``link`` gives it.
+    #: A public address for people to open: of what is read or, when no fixed address shows it,
+    #: an example (one queue) or the operator's page over the same data; ``link`` gives it.
     page: ClassVar[str | None] = None
 
     @property

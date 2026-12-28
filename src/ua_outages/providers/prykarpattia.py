@@ -87,6 +87,7 @@ class Prykarpattia(Provider):
     hosts = frozenset({"be-svitlo.oe.if.ua"})
     min_interval = 300
     kind = Kind.API
+    page = f"{URL}?queue=1.1"  # one queue per request: the first, as an example
 
     async def fetch(self, http: Fetcher, now: datetime) -> dict[date, DaySchedule]:
         schedules: dict[date, DaySchedule] = {}

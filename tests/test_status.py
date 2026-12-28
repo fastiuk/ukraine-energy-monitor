@@ -172,7 +172,10 @@ def test_what_each_operator_reads():
         " · резерв: [неофіційне дзеркало](https://github.com/uapowerguardkit/outage-data-ua)"
     )
     assert source_cell(operator("kirovohrad-oe")).startswith("[Telegram-канал](https://t.me/s/SvitloKropyvnytskyiMisto)")
-    assert source_cell(operator("ternopil-oe")) == "API"  # per address: no one link
+    # One queue or one address per request: an example, or the site that reads the same API.
+    assert source_cell(operator("prykarpattia-oe")) == "[API](https://be-svitlo.oe.if.ua/schedule-by-queue?queue=1.1)"
+    assert source_cell(operator("ternopil-oe")) == "[API](https://poweron.toe.com.ua)"
+    assert [s.name for op in ordered() for s in op.sources if not s.link] == []
     # Brackets in an address must not end the Markdown link.
     assert "option_key%5B%5D=pw_gpv_image_today" in source_cell(operator("volyn-oe"))
     kinds = {str(s.kind) for op in ordered() for s in op.sources}
@@ -187,7 +190,7 @@ def test_readme_source_cells():
         "✅&nbsp;[API](https://app.yasno.ua/api/blackout-service/public/shutdowns/regions/3/dsos/301/planned-outages)"
         f" | ✅&nbsp;[сайт](https://www.dtek-dnem.com.ua/ua/shutdowns)<br>{mirror}"
     )
-    assert readme_source_cells(operator("ternopil-oe")) == "✅&nbsp;API | —"
+    assert readme_source_cells(operator("ternopil-oe")) == "✅&nbsp;[API](https://poweron.toe.com.ua) | —"
     assert readme_source_cells(operator("kherson-oe")) == "— | —"
 
 
