@@ -4,11 +4,11 @@ The request carries only the date (``seldate={"date_in":"18-10-2026"}``, dashes 
 answer is an HTML fragment with a summary and ``table.gpv-table`` (since 27.10.2026): per
 subqueue a row, ``td.gpv-q`` «1.1» and 48 half-hour cells, ``gpv-s1`` power on, ``gpv-s2`` off,
 ``gpv-s3`` switching time when power may be off. (The same hours again in ``table.gpv-vtable``,
-by time for phones.) Each day is a
-``div.gpvinfodetail`` headed by its date in bold. The answer may hold more than the asked day: a day
-without outages is a notice with no table, followed by the next day's block. Before that it was ``table.turnoff-scheduleui-table``, a queue cell
-«1 черга» over two subqueue rows and ``light_1``/``light_2``/``light_3`` cells; it is still read,
-in case the site goes back. An empty body means the day is not published yet.
+by time for phones.) Each day is a ``div.gpvinfodetail`` headed by its date in bold. The answer may
+hold more than the asked day: a day without outages is a notice with no table, followed by the next
+day's block once that is published. Before 27.10.2026 it was ``table.turnoff-scheduleui-table``, a
+queue cell «1 черга» over two subqueue rows and ``light_1``/``light_2``/``light_3`` cells; it is
+still read, in case the site goes back. An empty body means the day is not published yet.
 
 The group of an address: the filials are the options of ``select#input-filial-main`` on the
 outages page; ``POST /customs/search-disconnection-cabinet.php`` with
@@ -94,9 +94,15 @@ def parse(fragment: str, day: date) -> DaySchedule | None:
         described = "; ".join(map(_describe, blocks)) or "none"
         log.debug("Poltava: asked %s, got %d chars, blocks: %s", day, len(fragment), described)
     if blocks:
-        if (root := next((b for b in blocks if _block_day(b) == day), None)) is None:
+        days = [_block_day(b) for b in blocks]
+        own = [b for b, d in zip(blocks, days, strict=True) if d == day]
+        if not own:
+            if None in days:  # maybe this very day, dated in a way we do not read: never "not published"
+                fail("Poltava: a block without a date")
             log.debug("Poltava: no block for %s, the day is not published", day)
             return None
+        # Should a day come with both a notice and a table, the table has the hours.
+        root = next((b for b in own if b.find("table") is not None), own[0])
         if root.find("table") is None and _NO_OUTAGES in root.text():
             return DaySchedule(day, groups={group: () for group in _GROUPS})
     if (table := root.find("table", cls="gpv-table")) is not None:

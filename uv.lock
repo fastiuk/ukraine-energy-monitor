@@ -592,7 +592,7 @@ wheels = [
 
 [[package]]
 name = "ukraine-energy-monitor"
-version = "0.7.14"
+version = "0.7.15"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

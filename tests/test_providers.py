@@ -276,8 +276,22 @@ def test_poltava_no_outages_day_followed_by_tomorrow():
     today = poltava.parse(notice + tomorrow, oct28)
     assert today.groups == {group: () for group in STANDARD_GROUPS} and not today.unknown
     assert poltava.parse(notice + tomorrow, oct29) == poltava.parse(tomorrow, oct29)
+    # Until tomorrow is published the notice comes alone.
+    assert poltava.parse(notice, oct28).groups == today.groups
     # A page about other days only says nothing about this one.
     assert poltava.parse(tomorrow, oct28) is None
+    # The day's own table wins over its notice, whatever their order.
+    changed = notice.replace("28 жовтня 2026 року", "29 жовтня 2026 року")
+    assert poltava.parse(changed + tomorrow, oct29) == poltava.parse(tomorrow, oct29)
+
+
+def test_poltava_a_date_we_cannot_read_is_a_failure():
+    """Never "not published": that would hide the schedule for days."""
+    page = fixture_text("poltava_2026-10-29.html")
+    assert "29 жовтня 2026 року" in page
+    for unread in ("29.10.2026", "29 zhovtnia 2026", "99 жовтня 2026"):
+        with pytest.raises(SourceFormatError, match="without a date"):
+            poltava.parse(page.replace("29 жовтня 2026 року", unread), date(2026, 10, 29))
 
 
 def test_poltava_logs_what_the_site_answered(caplog):
