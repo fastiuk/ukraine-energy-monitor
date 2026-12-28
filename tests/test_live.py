@@ -1,18 +1,22 @@
 """Every source and address lookup against the real site, run daily in CI to notice changes.
 
 Skipped unless LIVE=1, so the regular test run stays offline. Each source is checked on
-its own (fallbacks too): a failure names the operator and the source that broke.
+its own (fallbacks too): a failure names the operator and the source that broke. A fallback
+whose site is down for the moment is said in the job summary and is no failure.
 """
 
 import asyncio
 import os
+import re
 import time
 
+import aiohttp
 import pytest
 
 from ua_outages import (
     AddressSource,
     Fetcher,
+    FetchError,
     NotApplied,
     SearchUnavailable,
     SiteMaintenance,
@@ -35,6 +39,15 @@ def twice(request):
     except Exception:
         time.sleep(RETRY_AFTER)
         return asyncio.run(request())
+
+
+def site_down(err: FetchError) -> bool:
+    """No answer, or the server's own error (5xx, 429): it passes by itself. Not a 404: that is an address
+    that moved, and ours to fix."""
+    if isinstance(err.__cause__, (aiohttp.ClientError, TimeoutError)):
+        return True
+    return re.search(r": HTTP (5\d\d|429)$", str(err)) is not None
+
 
 pytestmark = pytest.mark.skipif(os.environ.get("LIVE") != "1", reason="set LIVE=1 to query the real sources")
 
@@ -139,6 +152,13 @@ def test_source(operator, source):
             raise
         _summary(f"- **{operator.id}** / {source.name}: на сайті оператора технічні роботи")
         pytest.skip(f"the fallback's site is under maintenance: {err}")
+    except FetchError as err:
+        # 28.12.2026: GitHub answered 503 for the mirror's file, and the whole run was red. An operator
+        # with no working source at all is the status check's to report, every three hours.
+        if source is operator.sources[0] or not site_down(err):
+            raise
+        _summary(f"- **{operator.id}** / {source.name}: запасне джерело недоступне ({cell(str(err))})")
+        pytest.skip(f"the fallback's site is down: {err}")
     unknown_groups = set()
     lines = []
     for day, schedule in schedules.items():
