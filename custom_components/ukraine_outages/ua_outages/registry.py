@@ -226,8 +226,6 @@ OPERATORS: tuple[Operator, ...] = (
     Operator(
         "chernihiv-oe", "Чернігівобленерго", "chernihivska", "https://chernihivoblenergo.com.ua/blackouts",
         sources=(Chernihiv(),),
-        note="Чернігівобленерго публікує години відключень лише картинкою: бот повідомляє, на який день "
-        "діє графік, дає посилання на картинку і пише текстові зміни для вашої черги.",
     ),
     Operator("sevastopol", "м. Севастополь", "sevastopol", "", note=OCCUPIED),
 )  # fmt: skip

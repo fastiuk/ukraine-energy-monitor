@@ -15,7 +15,7 @@ Telegram-бот [@grafik_ua_bot](https://t.me/grafik_ua_bot) і перевірк
 
 ```mermaid
 flowchart LR
-    sites(["Ресурси операторів<br/>API (JSON) · сторінка сайту, RSS<br/>картинка (PNG, XLSX) · Telegram-канал<br/>неофіційне дзеркало"])
+    sites(["Ресурси операторів<br/>API (JSON) · сторінка сайту, RSS<br/>картинка (PNG, JPEG, XLSX) · Telegram-канал<br/>неофіційне дзеркало"])
 
     subgraph core["ua_outages"]
         registry["registry<br/>Region → Operator →<br/>джерела по черзі"]
@@ -71,7 +71,6 @@ classDiagram
         +Kind kind
         +int min_interval
         +bool ukraine_only
-        +bool hours_on_picture
         +name() str
         +link() str
         +official() bool

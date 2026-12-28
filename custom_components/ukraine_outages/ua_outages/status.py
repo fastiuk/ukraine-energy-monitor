@@ -236,7 +236,7 @@ async def _check_once(op: Operator, source: Provider, session: Any) -> SourceRes
     for schedule in schedules.values():
         if extra := set(schedule.mentioned_groups()) - set(op.groups):
             return SourceResult(source.name, "error", f"unknown groups {sorted(extra)}")
-        if (unparsed := schedule.unparsed_groups()) and not source.hours_on_picture:
+        if unparsed := schedule.unparsed_groups():
             return SourceResult(source.name, "error", f"unparsed groups {unparsed}")
     days = ", ".join(f"{d:%d.%m}" for d in schedules) or "nothing published"
     return SourceResult(source.name, "ok", days)

@@ -147,5 +147,4 @@ def test_source(operator, source):
         unknown_groups |= set(schedule.unparsed_groups())
         lines.append(f"{day:%d.%m}: {len(schedule.groups)} груп, нерозпізнано {len(schedule.unknown)}")
     _summary(f"- **{operator.id}** / {source.name}: " + ("; ".join(lines) or "графіків немає"))
-    if not source.hours_on_picture:
-        assert not unknown_groups, f"{operator.id}: unparsed groups {sorted(unknown_groups)}"
+    assert not unknown_groups, f"{operator.id}: unparsed groups {sorted(unknown_groups)}"

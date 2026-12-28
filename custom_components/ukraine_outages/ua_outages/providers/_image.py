@@ -1,7 +1,7 @@
-"""Decoding schedule images from sources: untrusted input, so PNG only and tightly bounded.
+"""Decoding schedule images from sources: untrusted input, so one known format and tight bounds.
 
 Pillow does the decoding: it is the maintained standard, ships wheels for every platform we
-run on, and lets us restrict decoding to the PNG plugin and check the dimensions in the
+run on, and lets us restrict decoding to one format's plugin and check the dimensions in the
 header before any pixel data is decompressed.
 """
 
@@ -52,11 +52,20 @@ def _describe(expected: int | range) -> str:
 
 def decode_png(data: bytes, size: tuple[int | range, int | range], what: str) -> Image.Image:
     """RGB pixels of a PNG of exactly ``size`` (either side may be a range); ``SourceFormatError`` otherwise."""
+    return _decode(data, "PNG", size, what)
+
+
+def decode_jpeg(data: bytes, size: tuple[int | range, int | range], what: str) -> Image.Image:
+    """The same for a JPEG."""
+    return _decode(data, "JPEG", size, what)
+
+
+def _decode(data: bytes, kind: str, size: tuple[int | range, int | range], what: str) -> Image.Image:
     if len(data) > MAX_BYTES:
         fail(f"{what}: image is {len(data)} bytes, over {MAX_BYTES}")
     widths, heights = size
     try:
-        image = Image.open(io.BytesIO(data), formats=["PNG"])
+        image = Image.open(io.BytesIO(data), formats=[kind])
         # Only the header has been read so far: check it before inflating pixel data.
         width, height = image.size
         if not (_fits(width, widths) and _fits(height, heights)) or _largest(widths) * _largest(heights) > MAX_PIXELS:
@@ -73,4 +82,4 @@ def decode_png(data: bytes, size: tuple[int | range, int | range], what: str) ->
         fail(f"{what}: image is too large ({err})")
     except (OSError, SyntaxError, ValueError, EOFError) as err:
         # Pillow reports corrupt or foreign data as any of these.
-        fail(f"{what}: not a readable PNG ({type(err).__name__}: {err})")
+        fail(f"{what}: not a readable {kind} ({type(err).__name__}: {err})")

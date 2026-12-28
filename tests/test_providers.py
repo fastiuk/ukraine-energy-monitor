@@ -976,10 +976,15 @@ def test_khmelnytskyi_remembers_an_image_it_cannot_read():
     assert source._decoded == {}  # only what the last poll used is kept
 
 
+def chernihiv_schedules(markup: str) -> dict[date, DaySchedule]:
+    """The channel's days without their pictures (those are in ``test_chernihiv.py``)."""
+    return chernihiv.build(chernihiv.parse_channel(markup).posts, {})
+
+
 def test_chernihiv():
-    schedules = chernihiv.parse_channel(fixture_text("chernihiv_tg.html"))
+    schedules = chernihiv_schedules(fixture_text("chernihiv_tg.html"))
     assert list(schedules) == [date(2026, 10, 16), OCT17, OCT18]
-    # Hours are only on the picture: every group says so, with the post that has the picture.
+    # The pictures are left out here: every group says where the hours are, with the picture's post.
     s = schedules[OCT17]
     assert s.groups == {} and sorted(s.unknown) == sorted(STANDARD_GROUPS)
     assert s.image_url == "https://t.me/chernigivoblenergo/5556" and s.unknown["3.2"] == chernihiv.ON_PICTURE
@@ -1006,10 +1011,10 @@ def test_chernihiv_posts():
         return f'<section class="tgme_channel_history">{items}</section>'
 
     # Around New Year the day is the nearest one: 1 січня posted on 31.12 is next year's.
-    s = chernihiv.parse_channel(page((1, "2026-12-31T19:00:00+00:00", "1 січня в області діятиме Графік погодинних відключень")))
+    s = chernihiv_schedules(page((1, "2026-12-31T19:00:00+00:00", "1 січня в області діятиме Графік погодинних відключень")))
     assert list(s) == [date(2027, 1, 1)]
     # Lines without an hour or a group, and posts about other things, change nothing.
-    s = chernihiv.parse_channel(page(
+    s = chernihiv_schedules(page(
         (1, "2026-10-16T18:00:00+00:00", "17 жовтня в області діятиме Графік погодинних відключень"),
         (2, "2026-10-17T06:00:00+00:00", "маємо зміни у Графіку погодинних відключень на 17 жовтня<br/>Просимо бути ощадливими, черга 1/1<br/>🕗 З 10:00 зміни для всіх"),
         (3, "2026-10-17T07:00:00+00:00", "Знеструмлено 4,8 тисячі абонентів, черга 2/1 о 10:00"),
@@ -1032,7 +1037,7 @@ def test_chernihiv_hostile_posts():
         # IGNORECASE matches U+1C82 (wide o) for "о"; .lower() keeps it, so it names no month.
         (2, "2026-10-16T19:00:00+00:00", announced.replace("жовтня", "ж\u1c82втня")),
     ]:
-        schedules = chernihiv.parse_channel(_channel("chernigivoblenergo", good, hostile))
+        schedules = chernihiv_schedules(_channel("chernigivoblenergo", good, hostile))
         assert list(schedules) == [OCT17] and schedules[OCT17].image_url.endswith("/1")
 
 
