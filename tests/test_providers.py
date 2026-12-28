@@ -263,6 +263,37 @@ def test_poltava_since_27_october():
     assert poltava.parse(short, oct29).unknown == {"1.1": "Нерозпізнаний графік"}
 
 
+def test_poltava_no_outages_day_followed_by_tomorrow():
+    """A day without outages (#21): the answer for it is a notice with no table, followed by the
+    next day's whole block. The next day's hours must not become the asked day's."""
+    notice = (
+        '<div class="gpvinfodetail"> На <b style="color: red;">28 жовтня 2026 року</b> застосування графіка '
+        "погодинного відключення електроенергії у Полтавській області не прогнозується."
+        '<div style="text-align: end;font-size: 10px;">Оновлено: 28 жовтня 2026 20:41</div></div>'
+    )
+    tomorrow = fixture_text("poltava_2026-10-29.html")
+    oct28, oct29 = date(2026, 10, 28), date(2026, 10, 29)
+    today = poltava.parse(notice + tomorrow, oct28)
+    assert today.groups == {group: () for group in STANDARD_GROUPS} and not today.unknown
+    assert poltava.parse(notice + tomorrow, oct29) == poltava.parse(tomorrow, oct29)
+    # A page about other days only says nothing about this one.
+    assert poltava.parse(tomorrow, oct28) is None
+
+
+def test_poltava_logs_what_the_site_answered(caplog):
+    notice = (
+        '<div class="gpvinfodetail"> На <b>28 жовтня 2026 року</b> застосування графіка не прогнозується.'
+        "<div>Оновлено: 28 жовтня 2026 20:41</div></div>"
+    )
+    with caplog.at_level("DEBUG", logger=poltava.__name__):
+        poltava.parse(notice + fixture_text("poltava_2026-10-29.html"), date(2026, 10, 28))
+        poltava.parse("", date(2026, 10, 30))
+    assert "asked 2026-10-28" in caplog.text
+    assert "2026-10-28 (no table: " in caplog.text and "updated 28 жовтня 2026 20:41" in caplog.text
+    assert "2026-10-29 (gpv-table, updated 28 жовтня 2026 23:20)" in caplog.text
+    assert "asked 2026-10-30, got an empty answer" in caplog.text
+
+
 def test_zhytomyr():
     schedules = zhytomyr.parse(fixture_text("zhytomyr.html"))
     s = schedules[OCT18]

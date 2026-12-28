@@ -4,7 +4,9 @@ The request carries only the date (``seldate={"date_in":"18-10-2026"}``, dashes 
 answer is an HTML fragment with a summary and ``table.gpv-table`` (since 27.10.2026): per
 subqueue a row, ``td.gpv-q`` «1.1» and 48 half-hour cells, ``gpv-s1`` power on, ``gpv-s2`` off,
 ``gpv-s3`` switching time when power may be off. (The same hours again in ``table.gpv-vtable``,
-by time for phones.) Before that it was ``table.turnoff-scheduleui-table``, a queue cell
+by time for phones.) Each day is a
+``div.gpvinfodetail`` headed by its date in bold. The answer may hold more than the asked day: a day
+without outages is a notice with no table, followed by the next day's block. Before that it was ``table.turnoff-scheduleui-table``, a queue cell
 «1 черга» over two subqueue rows and ``light_1``/``light_2``/``light_3`` cells; it is still read,
 in case the site goes back. An empty body means the day is not published yet.
 
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
@@ -29,7 +32,10 @@ from ..http import Fetcher
 from ..models import DaySchedule, Outage, Slot, outages_from_slots
 from ._address import clean_label, entries, normalize_group, numeric_id, pick, require_id
 from ._html import parse_html
+from ._text import MONTHS
 from .base import AddressLookup, Choice, Kind, Provider, Resolution, Step, fail
+
+log = logging.getLogger(__name__)
 
 URL = "https://www.poe.pl.ua/customs/newgpv-info.php"
 FILIALS_URL = "https://www.poe.pl.ua/disconnection/power-outages/"
@@ -39,6 +45,10 @@ CELLS = {"light_1": Slot.ON, "light_2": Slot.OFF, "light_3": Slot.MAYBE}
 GPV_CELLS = {"gpv-s1": Slot.ON, "gpv-s2": Slot.OFF, "gpv-s3": Slot.MAYBE}
 _QUEUE_RE = re.compile(r"(\d)\s{0,3}черга")
 _GROUP_RE = re.compile(r"(\d)\.([12])")
+_DATE_RE = re.compile(r"(\d{1,2}) (\w+) (\d{4})")
+_NO_OUTAGES = "не прогнозується"
+_UPDATED_RE = re.compile(r"Оновлено:\s?(\d{1,2} \w+ \d{4} \d{1,2}:\d{2})")
+_GROUPS = tuple(f"{q}.{s}" for q in range(1, 7) for s in (1, 2))
 
 
 def _cells(row: Any) -> list[Any]:
@@ -49,10 +59,46 @@ def _slots(cells: Sequence[Any], kinds: dict[str, Slot]) -> list[Slot | None]:
     return [next((kinds[c] for c in cell.classes if c in kinds), None) for cell in cells]
 
 
+def _block_day(block: Any) -> date | None:
+    """The date in the block's heading, its first bold text."""
+    bold = block.find("b")
+    if bold is None or not (m := _DATE_RE.search(bold.text(60))) or (month := MONTHS.get(m[2].lower())) is None:
+        return None
+    try:
+        return date(int(m[3]), month, int(m[1]))
+    except ValueError:
+        return None
+
+
+def _describe(block: Any) -> str:
+    """One block of the answer for the debug log: its date, what it holds, when the site updated it."""
+    text = block.text()
+    if block.find("table", cls="gpv-table") is not None:
+        holds = "gpv-table"
+    elif block.find("table") is not None:
+        holds = "table"
+    else:
+        # No table: the words are the whole answer, e.g. a notice the parser does not know yet.
+        holds = f"no table: {text[:200]!r}"
+    stamps = _UPDATED_RE.findall(text)
+    return f"{_block_day(block) or 'no date'} ({holds}, updated {stamps[-1] if stamps else 'unknown'})"
+
+
 def parse(fragment: str, day: date) -> DaySchedule | None:
     if not fragment.strip():
+        log.debug("Poltava: asked %s, got an empty answer", day)
         return None
     root = parse_html(fragment)
+    blocks = root.find_all("div", cls="gpvinfodetail", nested=False)
+    if log.isEnabledFor(logging.DEBUG):
+        described = "; ".join(map(_describe, blocks)) or "none"
+        log.debug("Poltava: asked %s, got %d chars, blocks: %s", day, len(fragment), described)
+    if blocks:
+        if (root := next((b for b in blocks if _block_day(b) == day), None)) is None:
+            log.debug("Poltava: no block for %s, the day is not published", day)
+            return None
+        if root.find("table") is None and _NO_OUTAGES in root.text():
+            return DaySchedule(day, groups={group: () for group in _GROUPS})
     if (table := root.find("table", cls="gpv-table")) is not None:
         return _parse_gpv(table, day)
     table = root.find("table", cls="turnoff-scheduleui-table")
