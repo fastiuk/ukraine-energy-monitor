@@ -12,7 +12,7 @@ from collections.abc import Sequence
 
 from PIL import Image
 
-from .base import fail
+from .base import NoPicture, fail
 
 #: A real schedule PNG is about 130 KB.
 MAX_BYTES = 2 * 1024 * 1024
@@ -51,7 +51,8 @@ def _describe(expected: int | range) -> str:
 
 
 def decode_png(data: bytes, size: tuple[int | range, int | range], what: str) -> Image.Image:
-    """RGB pixels of a PNG of exactly ``size`` (either side may be a range); ``SourceFormatError`` otherwise."""
+    """RGB pixels of a PNG of exactly ``size`` (either side may be a range); ``SourceFormatError`` otherwise,
+    ``NoPicture`` for the empty JSON a server may give in its place."""
     return _decode(data, "PNG", size, what)
 
 
@@ -61,6 +62,8 @@ def decode_jpeg(data: bytes, size: tuple[int | range, int | range], what: str) -
 
 
 def _decode(data: bytes, kind: str, size: tuple[int | range, int | range], what: str) -> Image.Image:
+    if data.strip() == b"{}":  # Volyn's server to some of GitHub's runners, 29.12.2026
+        raise NoPicture(f"{what}: the server gave an empty {{}} instead of the picture")
     if len(data) > MAX_BYTES:
         fail(f"{what}: image is {len(data)} bytes, over {MAX_BYTES}")
     widths, heights = size
@@ -82,4 +85,5 @@ def _decode(data: bytes, kind: str, size: tuple[int | range, int | range], what:
         fail(f"{what}: image is too large ({err})")
     except (OSError, SyntaxError, ValueError, EOFError) as err:
         # Pillow reports corrupt or foreign data as any of these.
-        fail(f"{what}: not a readable {kind} ({type(err).__name__}: {err})")
+        # What came instead tells a changed format from an error page.
+        fail(f"{what}: not a readable {kind} ({type(err).__name__}), {len(data)} bytes starting with {data[:24]!r}")

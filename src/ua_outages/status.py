@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from .http import Fetcher, redact
 from .models import now_kyiv
-from .providers.base import AddressSource, Kind, NotApplied, Provider, SourceBlocked
+from .providers.base import AddressSource, Kind, NoPicture, NotApplied, Provider, SourceBlocked
 from .registry import LATER, NOT_PUBLISHED, OPERATORS_BY_ID, REGIONS, REGIONS_BY_ID, Operator
 
 #: What a person would type at each step of the address search, for per-address sources: the
@@ -62,7 +62,7 @@ STATUSES = {
 @dataclass(frozen=True)
 class SourceResult:
     source: str
-    #: "ok", "skipped" (not queried from abroad), "blocked" or "error".
+    #: "ok", "skipped" (from abroad: not queried, or given no picture), "blocked" or "error".
     result: str
     detail: str
 
@@ -210,17 +210,17 @@ async def _address_key(op: Operator, session: Any) -> str:
 
 async def check_source(op: Operator, source: Provider, session: Any, *, abroad: bool = False) -> SourceResult:
     """One fetch from one source, once more after ``RETRY_AFTER`` if it fails; ``abroad`` skips
-    the sites that answer only Ukrainian connections."""
+    the sites that answer only Ukrainian connections, and those that gave this one no picture."""
     if abroad and source.ukraine_only:
         return SourceResult(source.name, "skipped", "only answers connections from Ukraine")
-    result = await _check_once(op, source, session)
+    result = await _check_once(op, source, session)  # no picture is an error here: ask again before giving up
     if result.result == "error":
         await asyncio.sleep(RETRY_AFTER)
-        result = await _check_once(op, source, session)
+        result = await _check_once(op, source, session, abroad=abroad)
     return result
 
 
-async def _check_once(op: Operator, source: Provider, session: Any) -> SourceResult:
+async def _check_once(op: Operator, source: Provider, session: Any, *, abroad: bool = False) -> SourceResult:
     try:
         http = Fetcher(session, source.hosts)
         if isinstance(source, AddressSource):
@@ -231,6 +231,9 @@ async def _check_once(op: Operator, source: Provider, session: Any) -> SourceRes
         return SourceResult(source.name, "blocked", redact(str(err)))
     except NotApplied:
         return SourceResult(source.name, "ok", "schedules do not apply now")
+    except NoPicture as err:
+        # 29.12.2026: Volyn's server, to some connections from abroad while others and Ukraine got the picture.
+        return SourceResult(source.name, "skipped" if abroad else "error", redact(f"{type(err).__name__}: {err}"))
     except Exception as err:  # every failure is a finding here
         return SourceResult(source.name, "error", redact(f"{type(err).__name__}: {err}"))
     for schedule in schedules.values():

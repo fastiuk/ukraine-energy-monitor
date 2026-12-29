@@ -2,7 +2,8 @@
 
 Skipped unless LIVE=1, so the regular test run stays offline. Each source is checked on
 its own (fallbacks too): a failure names the operator and the source that broke. A fallback
-whose site is down for the moment is said in the job summary and is no failure.
+whose site is down for the moment is said in the job summary and is no failure; so is a picture
+the server did not give to a connection from abroad.
 """
 
 import asyncio
@@ -17,6 +18,7 @@ from ua_outages import (
     AddressSource,
     Fetcher,
     FetchError,
+    NoPicture,
     NotApplied,
     SearchUnavailable,
     SiteMaintenance,
@@ -152,6 +154,12 @@ def test_source(operator, source):
             raise
         _summary(f"- **{operator.id}** / {source.name}: на сайті оператора технічні роботи")
         pytest.skip(f"the fallback's site is under maintenance: {err}")
+    except NoPicture as err:
+        # 29.12.2026: Volyn's server gave {} to this runner and the picture to Ukraine. The bot checks from there.
+        if not ABROAD:
+            raise
+        _summary(f"- **{operator.id}** / {source.name}: сервер не віддав картинку з-за кордону")
+        pytest.skip(f"no picture for this connection from abroad: {err}")
     except FetchError as err:
         # 28.12.2026: GitHub answered 503 for the mirror's file, and the whole run was red. An operator
         # with no working source at all is the status check's to report, every three hours.

@@ -6,7 +6,7 @@ import aiohttp
 import pytest
 import test_live
 
-from ua_outages import Fetcher, FetchError
+from ua_outages import Fetcher, FetchError, NoPicture
 from ua_outages.providers.base import SourceFormatError
 
 URL = "https://mirror.example/data/odesa.json"
@@ -93,3 +93,24 @@ def test_a_fallback_in_another_format_is_a_failure(monkeypatch):
     monkeypatch.setattr(test_live, "RETRY_AFTER", 0)
     with pytest.raises(SourceFormatError):
         test_live.test_source(SimpleNamespace(id="dtek-oem", groups=(), sources=(Source(), source)), source)
+
+
+@pytest.mark.parametrize("abroad", [True, False])
+def test_no_picture_is_a_failure_only_in_ukraine(monkeypatch, capsys, abroad):
+    """Volyn's server gave {} to one of GitHub's runners on 29.12.2026, and the picture to Ukraine."""
+
+    class Empty(Source):
+        asked = 0
+
+        async def fetch(self, http, now):
+            self.asked += 1
+            raise NoPicture("Volyn: the server gave an empty {} instead of the picture")
+
+    source = Empty()
+    monkeypatch.setattr(test_live, "RETRY_AFTER", 0)
+    monkeypatch.setattr(test_live, "ABROAD", abroad)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    with pytest.raises(pytest.skip.Exception if abroad else NoPicture):
+        test_live.test_source(SimpleNamespace(id="volyn-oe", groups=(), sources=(source,)), source)
+    assert source.asked == 2
+    assert ("сервер не віддав картинку з-за кордону" in capsys.readouterr().out) is abroad

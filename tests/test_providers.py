@@ -37,7 +37,7 @@ from ua_outages.providers import (
     zhytomyr,
 )
 from ua_outages.providers._image import decode_png
-from ua_outages.providers.base import NotApplied, SiteMaintenance, SourceBlocked, SourceFormatError
+from ua_outages.providers.base import NoPicture, NotApplied, SiteMaintenance, SourceBlocked, SourceFormatError
 from ua_outages.registry import STANDARD_GROUPS
 
 OCT17, OCT18 = date(2026, 10, 17), date(2026, 10, 18)
@@ -612,6 +612,19 @@ def test_volyn_hostile_images(png, error):
     with pytest.raises(SourceFormatError, match=error):
         volyn.parse_image(png, OCT18)
     assert time.perf_counter() - start < 2
+
+
+@pytest.mark.parametrize("body", [b"{}", b" {}\n"])
+def test_volyn_no_picture(body):
+    """29.12.2026: the picture's address answered 200 with an empty JSON object."""
+    with pytest.raises(NoPicture, match="empty {} instead of the picture"):
+        volyn.parse_image(body, OCT18)
+
+
+def test_an_unreadable_picture_says_what_came():
+    page = b"<html><body>Just a moment...</body></html>"
+    with pytest.raises(SourceFormatError, match=r"UnidentifiedImageError\), 42 bytes starting with b'<html><body>"):
+        volyn.parse_image(page, OCT18)
 
 
 def test_volyn_grid_colours_are_checked():

@@ -31,6 +31,11 @@ class SiteMaintenance(FetchError):
     """The site shows a page saying it is under maintenance instead of what was asked for."""
 
 
+class NoPicture(FetchError):
+    """The server answered 200 with an empty ``{}`` where the schedule's picture should be. It passes by itself
+    and says nothing about the picture's format: a file that is gone is a 404."""
+
+
 class NotApplied(FetchError):
     """The operator says hourly schedules do not apply now and shows nothing to read in their place
     (e.g. its address search is gone until they do)."""

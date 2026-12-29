@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ua_outages import FetchError, Provider, SourceBlocked, operator
+from ua_outages import FetchError, NoPicture, Provider, SourceBlocked, operator
 from ua_outages.models import EMERGENCY, KYIV, DaySchedule
 from ua_outages.registry import Operator
 from ua_outages.status import (
@@ -77,9 +77,9 @@ class Source(Provider):
         return self.answer
 
 
-def check(source, op=None):
+def check(source, op=None, *, abroad=True):
     op = op or Operator("test", "Test", "kyiv", "", sources=(source,))
-    return asyncio.run(check_source(op, source, session=None, abroad=True))
+    return asyncio.run(check_source(op, source, session=None, abroad=abroad))
 
 
 @pytest.fixture(autouse=True)
@@ -120,6 +120,36 @@ def test_a_failed_check_is_tried_once_more():
 
     flaky = Flaky()
     assert check(flaky) == SourceResult("Flaky", "ok", "nothing published") and flaky.calls == 2
+
+
+class NoPictures(Source):
+    """Gives no picture this many times, then a schedule."""
+
+    def __init__(self, times):
+        super().__init__({})
+        self.times, self.calls = times, 0
+
+    async def fetch(self, http, now):
+        self.calls += 1
+        if self.calls <= self.times:
+            raise NoPicture("Volyn: the server gave an empty {} instead of the picture")
+        return {}
+
+
+def test_no_picture_from_abroad_is_not_a_broken_operator():
+    """Volyn's server, 29.12.2026: {} for one of GitHub's runners while Ukraine got the picture."""
+    source = NoPictures(2)
+    result = check(source)
+    assert result.result == "skipped" and "empty {}" in result.detail and source.calls == 2
+    assert not verdict(operator("volyn-oe"), [result]).broken
+    # Given at the second try: nothing to say.
+    assert check(NoPictures(1)).result == "ok"
+
+
+def test_no_picture_in_ukraine_is_a_broken_operator():
+    """The bot checks from Ukraine: there it is a failure like any other."""
+    result = check(NoPictures(2), abroad=False)
+    assert result.result == "error" and verdict(operator("volyn-oe"), [result]) == BROKEN
 
 
 def test_check_all_covers_every_operator_once(monkeypatch):
