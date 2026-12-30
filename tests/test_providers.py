@@ -38,7 +38,8 @@ from ua_outages.providers import (
 )
 from ua_outages.providers._image import decode_png
 from ua_outages.providers.base import NoPicture, NotApplied, SiteMaintenance, SourceBlocked, SourceFormatError
-from ua_outages.registry import STANDARD_GROUPS
+from ua_outages.registry import OPERATORS_BY_ID, STANDARD_GROUPS
+from ua_outages.timeline import diff_schedules
 
 OCT17, OCT18 = date(2026, 10, 17), date(2026, 10, 18)
 
@@ -190,6 +191,26 @@ def test_outage_data_ua_reserve():
     s = dtek.parse_mirror({**payload, "attention": {"text": MIRROR_PART}}, kyiv(OCT18, 12))[OCT18]
     assert s.groups and s.unknown == {} and s.updated_at is None
     assert s.notes == ("На частині території діють екстрені відключення.", "Графік може не діяти.")
+
+
+def test_a_reserve_after_the_operators_page_leaves_the_hours():
+    """30.12.2026, Odesa: the page showed the usual schedule, the mirror's reserve emergency outages.
+    The page fails now and then: each time everyone would get "no schedule" and then "a schedule"."""
+    payload = {"lastUpdateStatus": {"ok": True}, "fact": fixture_json("dtek_fact.json")}
+    page = dtek.parse_fact(payload["fact"])[OCT18]
+    reserve = {**payload, "meta": {"fallback": True}, "attention": {"text": MIRROR_EVERYWHERE}}
+    s = dtek.parse_mirror(reserve, kyiv(OCT18, 12), after_page=True)[OCT18]
+    assert s.groups == page.groups and s.unknown == {} and s.notes == (EMERGENCY,)
+    assert diff_schedules({OCT18: page}, {OCT18: s}) == diff_schedules({OCT18: s}, {OCT18: page}) == []
+    # The page's own banner, copied by the mirror, says the same in both places.
+    for meta in ({}, {"meta": None}, {"meta": {"fallback": False}}, {"meta": {"fallback": "yes"}}):
+        copy = {**payload, **meta, "attention": {"text": EVERYWHERE}}
+        assert dtek.parse_mirror(copy, kyiv(OCT18, 12), after_page=True)[OCT18].groups == {}
+
+    def mirrors(operator_id):
+        return [s.after_page for s in OPERATORS_BY_ID[operator_id].sources if isinstance(s, dtek.OutageDataUa)]
+
+    assert mirrors("dtek-oem") == [True] and mirrors("dtek-krem") == mirrors("dtek-kem") == [False]
 
 
 def test_dtek_page_banner():

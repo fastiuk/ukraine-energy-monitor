@@ -172,7 +172,7 @@ OPERATORS: tuple[Operator, ...] = (
     ),
     Operator(
         "dtek-oem", "ДТЕК Одеські електромережі", "odeska", "https://www.dtek-oem.com.ua/ua/shutdowns",
-        sources=(DtekPage("oem"), OutageDataUa("odesa")),
+        sources=(DtekPage("oem"), OutageDataUa("odesa", after_page=True)),
     ),
     Operator(
         "poltava-oe", "Полтаваобленерго", "poltavska", "https://www.poe.pl.ua/disconnection/power-outages/",

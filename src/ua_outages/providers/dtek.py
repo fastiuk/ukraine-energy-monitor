@@ -162,11 +162,15 @@ def read_banner(text: str) -> tuple[bool, tuple[str, ...]]:
     return everywhere, tuple(dict.fromkeys(n.rstrip(".!?")[:MAX_NOTE] + "." for n in notes))[:3]
 
 
-def apply_banner(schedules: Mapping[date, DaySchedule], text: Any) -> dict[date, DaySchedule]:
+def apply_banner(
+    schedules: Mapping[date, DaySchedule], text: Any, *, keep_hours: bool = False
+) -> dict[date, DaySchedule]:
     """The schedules as the banner leaves them: with emergency outages in the whole network no hours,
-    for every day, like YASNO's "EmergencyShutdowns"; otherwise only a note."""
+    for every day, like YASNO's "EmergencyShutdowns"; otherwise, or with ``keep_hours``, only a note."""
     everywhere, notes = read_banner(text) if isinstance(text, str) else (False, ())
-    if everywhere:
+    if everywhere and keep_hours:
+        notes = (EMERGENCY,)
+    elif everywhere:
         return {
             day: replace(s, groups={}, unknown=dict.fromkeys(s.mentioned_groups(), EMERGENCY), notes=(EMERGENCY,))
             for day, s in schedules.items()
@@ -244,7 +248,9 @@ MIRROR_URL = "https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/m
 MIRROR_ROLLOVER = timedelta(hours=1)
 
 
-def parse_mirror(payload: Any, now: datetime, groups: GroupMap = plain_groups) -> dict[date, DaySchedule]:
+def parse_mirror(
+    payload: Any, now: datetime, groups: GroupMap = plain_groups, *, after_page: bool = False
+) -> dict[date, DaySchedule]:
     if not isinstance(payload, dict):
         fail("outage-data-ua: expected an object")
     status = payload.get("lastUpdateStatus")
@@ -254,8 +260,10 @@ def parse_mirror(payload: Any, now: datetime, groups: GroupMap = plain_groups) -
     schedules = parse_fact(fact, groups)
     if (today := _day(fact.get("today"))) < (now - MIRROR_ROLLOVER).astimezone(KYIV).date():
         raise FetchError(f"outage-data-ua: the mirror stopped on {today.isoformat()}")
-    attention = payload.get("attention")
-    return apply_banner(schedules, attention.get("text") if isinstance(attention, dict) else attention)
+    attention, meta = payload.get("attention"), payload.get("meta")
+    reserve = isinstance(meta, dict) and meta.get("fallback") is True
+    text = attention.get("text") if isinstance(attention, dict) else attention
+    return apply_banner(schedules, text, keep_hours=after_page and reserve)
 
 
 class OutageDataUa(Provider):
@@ -268,11 +276,16 @@ class OutageDataUa(Provider):
     #: raw.githubusercontent.com caches files for 5 minutes.
     min_interval = 300
 
-    def __init__(self, region: str, groups: GroupMap = plain_groups) -> None:
+    def __init__(self, region: str, groups: GroupMap = plain_groups, *, after_page: bool = False) -> None:
+        """``after_page``: DTEK's own page is the source before this one. The mirror's reserve knows of
+        emergency outages from DTEK's channel, and the page may say nothing of them (Odesa, 30.12.2026):
+        here they are a note beside the hours, or each time the page fails everyone would be told
+        that the schedule is off, and minutes later that it is back."""
         if not re.fullmatch(r"[a-z-]{2,20}", region):
             raise ValueError(f"Bad outage-data-ua region {region!r}")
         self.region = region
         self.groups = groups
+        self.after_page = after_page
 
     @property
     def name(self) -> str:
@@ -280,4 +293,4 @@ class OutageDataUa(Provider):
 
     async def fetch(self, http: Fetcher, now: datetime) -> dict[date, DaySchedule]:
         resp = await http.get(MIRROR_URL.format(region=self.region))
-        return parse_mirror(resp.json(), now, self.groups)
+        return parse_mirror(resp.json(), now, self.groups, after_page=self.after_page)
