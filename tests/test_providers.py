@@ -107,6 +107,8 @@ DNIPRO_ONLY = (
     "За наказом НЕК Укренерго сьогодні діють стабілізаційні відключення електроенергії. "
     "У м. Дніпро та Дніпровському районі введені екстрені відключення."
 )
+MIRROR_EVERYWHERE = "Екстрені відключення. Плановий графік не діє."
+MIRROR_PART = "На частині території діють екстрені відключення. Графік може не діяти."
 USUAL = (
     "Ми проводимо технічні роботи, деякі сервіси тимчасово недоступні. "
     "Повідомляйте про відсутність світла в чат-боті Viber або Telegram"
@@ -127,11 +129,38 @@ USUAL = (
         ("Екстрені відключення скасовано. Діють графіки.", False, ("Екстрені відключення скасовано.",)),
         ("Екстрені відключення більше не діють.", False, ("Екстрені відключення більше не діють.",)),
         ("Можливі екстрені відключення!", False, ("Можливі екстрені відключення.",)),
+        # The mirror's own words, since 30.12.2026.
+        (MIRROR_EVERYWHERE, True, ()),
+        (MIRROR_PART, False, ("На частині території діють екстрені відключення.", "Графік може не діяти.")),
+        (
+            "Повідомлено про аварію або масові відключення. Графік може не діяти.",
+            False,
+            ("Повідомлено про аварію або масові відключення.", "Графік може не діяти."),
+        ),
+        (
+            "Статус екстрених відключень суперечливий. Графік може не діяти.",
+            False,
+            ("Статус екстрених відключень суперечливий.", "Графік може не діяти."),
+        ),
+        ("Екстрені відключення. Графік може не діяти.", False, ("Екстрені відключення.", "Графік може не діяти.")),
+        ("Графік може не діяти.", False, ("Графік може не діяти.",)),
+        ("Плановий графік із резервного джерела.", False, ()),
+        ("Відновлено планові графіки. Резервні дані.", False, ()),
+        # "The schedule does not apply" counts only beside emergency outages that are on everywhere.
+        ("Плановий графік не діє.", False, ()),
+        ("Екстрені відключення скасовано. Старий графік не діє.", False, ("Екстрені відключення скасовано.",)),
+        ("У м. Дніпро екстрені відключення. Графіки там не діють.", False, ("У м. Дніпро екстрені відключення.",)),
+        # A reminder of the rule, as in DTEK's channel, does not say that they are on.
+        ("Під час екстрених відключень графіки не діють.", False, ("Під час екстрених відключень графіки не діють.",)),
+        ("Застосовані екстрені відключення. Під час екстрених відключень графіки не діють.", True, None),
         ("", False, ()),
     ],
 )
 def test_dtek_banner(text, everywhere, notes):
-    assert dtek.read_banner(text) == (everywhere, notes)
+    found, said = dtek.read_banner(text)
+    assert found is everywhere
+    # With no hours left the notes are not shown.
+    assert notes is None or said == notes
 
 
 def test_dtek_emergency_outages_replace_the_hours():
@@ -149,6 +178,18 @@ def test_dtek_emergency_outages_replace_the_hours():
     assert s.notes == ("У м. Дніпро та Дніпровському районі введені екстрені відключення.",)
     for odd in (None, 7, [], {"text": None}, {"html": EVERYWHERE}):
         assert dtek.parse_mirror({**payload, "attention": odd}, kyiv(OCT18, 12))[OCT18] == usual
+
+
+def test_outage_data_ua_reserve():
+    """30.12.2026: with the mirror's own words Kyiv region kept hours that did not apply, and a part
+    of a region in emergency outages would have taken the hours from all of it."""
+    fact = {**fixture_json("dtek_fact.json"), "update": None}
+    payload = {"lastUpdateStatus": {"ok": True}, "meta": {"fallback": True, "emergency": True}, "fact": fact}
+    s = dtek.parse_mirror({**payload, "attention": {"text": MIRROR_EVERYWHERE}}, kyiv(OCT18, 12))[OCT18]
+    assert s.groups == {} and set(s.unknown.values()) == {EMERGENCY} and s.notes == (EMERGENCY,)
+    s = dtek.parse_mirror({**payload, "attention": {"text": MIRROR_PART}}, kyiv(OCT18, 12))[OCT18]
+    assert s.groups and s.unknown == {} and s.updated_at is None
+    assert s.notes == ("На частині території діють екстрені відключення.", "Графік може не діяти.")
 
 
 def test_dtek_page_banner():

@@ -16,6 +16,12 @@ do not apply (``apply_banner``; ``attention.text`` in the mirror)::
     цьому не діють.                                          (Kyiv, since 23.12.2026)
     За наказом НЕК Укренерго сьогодні діють стабілізаційні відключення електроенергії. У м. Дніпро та
     Дніпровському районі введені екстрені відключення.       (Dnipro, 23.12.2026: a part only)
+
+While DTEK's pages give nothing the mirror fills its files from a reserve, with words of its own (since 30.12.2026)::
+
+    Екстрені відключення. Плановий графік не діє.
+    На частині території діють екстрені відключення. Графік може не діяти.
+    Повідомлено про аварію або масові відключення. Графік може не діяти.
 """
 
 from __future__ import annotations
@@ -53,12 +59,15 @@ _EMERGENCY = r"(?:екстрен|аварійн)\w{0,4}\s{1,3}відключен
 _EMERGENCY_RE = re.compile(_EMERGENCY, re.IGNORECASE)
 _IN_FORCE_RE = re.compile(r"введен|запроваджен|застосов|діють", re.IGNORECASE)
 _NOT_NOW_RE = re.compile(
-    r"скасован|припинен|завершен|можлив|можуть|якщо|у\s{1,3}разі|"
+    r"скасован|припинен|завершен|можлив|можуть|якщо|у\s{1,3}разі|під\s{1,3}час\s{1,3}" + _EMERGENCY + "|"
     + _EMERGENCY + r"\s{1,3}(?:(?:вже|більше)\s{1,3})?не\s",
     re.IGNORECASE,
 )
+_GRID = r"графік\w{0,3}(?:\s{1,3}\w{1,20}){0,3}\s{1,3}"
+_NO_GRID_RE = re.compile(_GRID + r"не\s{1,3}ді(?:є|ють)", re.IGNORECASE)
+_DOUBT_RE = re.compile(_GRID + r"мож(?:е|уть)\s{1,3}не\s{1,3}дія", re.IGNORECASE)
 #: A part of the network, not all of it ("області" may be all of it).
-_PLACE_RE = re.compile(r"(?<!\w)(?:м|с|смт)\.|(?<!\w)міст|район|громад|(?<!\w)сел", re.IGNORECASE)
+_PLACE_RE = re.compile(r"(?<!\w)(?:м|с|смт)\.|(?<!\w)(?:міст|сел|частин)|район|громад", re.IGNORECASE)
 #: The end of a sentence, but not the dot of "м. Дніпро".
 _SENTENCE_RE = re.compile(r"(?<!\bм)(?<!\bс)(?<!\bсмт)[.!?]\s{1,5}|\n")
 
@@ -136,17 +145,21 @@ def parse_fact(fact: Any, groups: GroupMap = plain_groups) -> dict[date, DaySche
 
 def read_banner(text: str) -> tuple[bool, tuple[str, ...]]:
     """Whether emergency outages replace the schedule of the whole network, and what else the banner
-    says of them: of a part of it, or in words not known here, which are shown as they are."""
+    says of them: of a part of it, or in words not known here, which are shown as they are, like
+    a warning that the schedule may not apply and the sentence before it, which says why."""
+    sentences = [" ".join(s.split()) for s in _SENTENCE_RE.split(text[:MAX_BANNER])]
+    no_grid = any(map(_NO_GRID_RE.search, sentences))
     everywhere, notes = False, []
-    for sentence in _SENTENCE_RE.split(text[:MAX_BANNER]):
-        sentence = " ".join(sentence.split())
-        if not _EMERGENCY_RE.search(sentence):
-            continue
-        if _IN_FORCE_RE.search(sentence) and not _NOT_NOW_RE.search(sentence) and not _PLACE_RE.search(sentence):
-            everywhere = True
-        else:
-            notes.append(sentence.rstrip(".!?")[:MAX_NOTE] + ".")
-    return everywhere, tuple(dict.fromkeys(notes))[:3]
+    for before, sentence in zip(["", *sentences], sentences, strict=False):
+        if _EMERGENCY_RE.search(sentence):
+            in_force = no_grid or _IN_FORCE_RE.search(sentence)
+            if in_force and not _NOT_NOW_RE.search(sentence) and not _PLACE_RE.search(sentence):
+                everywhere = True
+            else:
+                notes.append(sentence)
+        elif _DOUBT_RE.search(sentence):
+            notes += filter(None, (before, sentence))
+    return everywhere, tuple(dict.fromkeys(n.rstrip(".!?")[:MAX_NOTE] + "." for n in notes))[:3]
 
 
 def apply_banner(schedules: Mapping[date, DaySchedule], text: Any) -> dict[date, DaySchedule]:
