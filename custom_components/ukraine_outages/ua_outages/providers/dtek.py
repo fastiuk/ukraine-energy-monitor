@@ -162,19 +162,19 @@ def read_banner(text: str) -> tuple[bool, tuple[str, ...]]:
     return everywhere, tuple(dict.fromkeys(n.rstrip(".!?")[:MAX_NOTE] + "." for n in notes))[:3]
 
 
-def apply_banner(
-    schedules: Mapping[date, DaySchedule], text: Any, *, keep_hours: bool = False
-) -> dict[date, DaySchedule]:
-    """The schedules as the banner leaves them: with emergency outages in the whole network no hours,
-    for every day, like YASNO's "EmergencyShutdowns"; otherwise, or with ``keep_hours``, only a note."""
+def without_hours(schedules: Mapping[date, DaySchedule]) -> dict[date, DaySchedule]:
+    """Emergency outages in the whole network: no hours, for every day, like YASNO's "EmergencyShutdowns"."""
+    return {
+        day: replace(s, groups={}, unknown=dict.fromkeys(s.mentioned_groups(), EMERGENCY), notes=(EMERGENCY,))
+        for day, s in schedules.items()
+    }
+
+
+def apply_banner(schedules: Mapping[date, DaySchedule], text: Any) -> dict[date, DaySchedule]:
+    """The schedules as the banner leaves them: without hours or only with a note."""
     everywhere, notes = read_banner(text) if isinstance(text, str) else (False, ())
-    if everywhere and keep_hours:
-        notes = (EMERGENCY,)
-    elif everywhere:
-        return {
-            day: replace(s, groups={}, unknown=dict.fromkeys(s.mentioned_groups(), EMERGENCY), notes=(EMERGENCY,))
-            for day, s in schedules.items()
-        }
+    if everywhere:
+        return without_hours(schedules)
     return {day: replace(s, notes=notes) for day, s in schedules.items()} if notes else dict(schedules)
 
 
@@ -217,11 +217,15 @@ class DtekPage(Provider):
     #: so never poll more often than a visitor's browser would.
     min_interval = 300
 
-    def __init__(self, network: str, groups: GroupMap = plain_groups) -> None:
+    def __init__(self, network: str, groups: GroupMap = plain_groups, *, channel: OutageDataUa | None = None) -> None:
+        """``channel``: the mirror whose reserve reads DTEK's channel, for a page that says nothing of
+        emergency outages while the channel does (Odesa, 30.12.2026). The same object as the operator's
+        next source: both then say the same, whichever of them answers."""
         if not re.fullmatch(r"[a-z]{2,5}", network):
             raise ValueError(f"Bad DTEK network {network!r}")
         self.network = network
         self.groups = groups
+        self.channel = channel
         self.url = f"https://www.dtek-{network}.com.ua/ua/shutdowns"
 
     @property
@@ -230,15 +234,21 @@ class DtekPage(Provider):
 
     @property
     def hosts(self) -> frozenset[str]:  # type: ignore[override]
-        return frozenset({f"www.dtek-{self.network}.com.ua"})
+        own = frozenset({f"www.dtek-{self.network}.com.ua"})
+        return own | self.channel.hosts if self.channel else own
 
     @property
     def name(self) -> str:
         return f"DTEK {self.network.upper()}"
 
     async def fetch(self, http: Fetcher, now: datetime) -> dict[date, DaySchedule]:
-        resp = await http.get(self.url, headers={"Accept": "text/html", "Accept-Language": "uk"})
-        return await asyncio.to_thread(parse_page, resp.text(), self.groups)
+        resp = await http.get(self.url, headers={"Accept": "text/html", "Accept-Language": "uk"}, answers=(403,))
+        if resp.status == 403:  # by turns with Imperva's page (29–30.12.2026): refused, not changed
+            raise SourceBlocked("DTEK: the site refuses this connection (HTTP 403)")
+        schedules = await asyncio.to_thread(parse_page, resp.text(), self.groups)
+        if self.channel is not None and await self.channel.emergency(http, now):
+            return without_hours(schedules)
+        return schedules
 
 
 MIRROR_URL = "https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/{region}.json"
@@ -246,11 +256,15 @@ MIRROR_URL = "https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/m
 #: nothing. But DTEK's ``today`` moves on every midnight and the mirror follows within minutes:
 #: a file that is still on yesterday this long after midnight is no longer updated.
 MIRROR_ROLLOVER = timedelta(hours=1)
+#: How long emergency outages last after the reserve named them for the last time, unless it says that they
+#: are over. Now and then it can't read DTEK's channel (Odesa, 30.12.2026, 11:42–11:47): each time
+#: everyone would be told that the schedule is back, and minutes later that it is off again.
+EMERGENCY_HOLD = timedelta(hours=1)
+#: Seconds the operator's page waits for the mirror.
+CHANNEL_TIMEOUT = 20
 
 
-def parse_mirror(
-    payload: Any, now: datetime, groups: GroupMap = plain_groups, *, after_page: bool = False
-) -> dict[date, DaySchedule]:
+def parse_mirror(payload: Any, now: datetime, groups: GroupMap = plain_groups) -> dict[date, DaySchedule]:
     if not isinstance(payload, dict):
         fail("outage-data-ua: expected an object")
     status = payload.get("lastUpdateStatus")
@@ -260,37 +274,70 @@ def parse_mirror(
     schedules = parse_fact(fact, groups)
     if (today := _day(fact.get("today"))) < (now - MIRROR_ROLLOVER).astimezone(KYIV).date():
         raise FetchError(f"outage-data-ua: the mirror stopped on {today.isoformat()}")
-    attention, meta = payload.get("attention"), payload.get("meta")
-    reserve = isinstance(meta, dict) and meta.get("fallback") is True
-    text = attention.get("text") if isinstance(attention, dict) else attention
-    return apply_banner(schedules, text, keep_hours=after_page and reserve)
+    return apply_banner(schedules, _attention(payload))
+
+
+def _attention(payload: dict[str, Any]) -> Any:
+    attention = payload.get("attention")
+    return attention.get("text") if isinstance(attention, dict) else attention
+
+
+def reserve_emergency(payload: Any) -> bool | None:
+    """Whether emergency outages are on in the whole network by the mirror's reserve, which knows it from
+    DTEK's channel; ``None`` when it does not say: the channel was not read or has no news of them,
+    or the file is a copy of DTEK's page."""
+    meta = payload.get("meta") if isinstance(payload, dict) else None
+    if not isinstance(meta, dict) or meta.get("fallback") is not True:
+        return None
+    text = _attention(payload)
+    if isinstance(text, str) and read_banner(text)[0]:
+        return True
+    return False if meta.get("bulletin") in ("cleared", "partial") else None
 
 
 class OutageDataUa(Provider):
     """github.com/uapowerguardkit/outage-data-ua (MIT): other operators' data in DTEK's format, for sites closed to us."""
 
     hosts = frozenset({"raw.githubusercontent.com"})
-    kind = Kind.PAGE
     kind = Kind.MIRROR
     page = "https://github.com/uapowerguardkit/outage-data-ua"
     #: raw.githubusercontent.com caches files for 5 minutes.
     min_interval = 300
 
-    def __init__(self, region: str, groups: GroupMap = plain_groups, *, after_page: bool = False) -> None:
-        """``after_page``: DTEK's own page is the source before this one. The mirror's reserve knows of
-        emergency outages from DTEK's channel, and the page may say nothing of them (Odesa, 30.12.2026):
-        here they are a note beside the hours, or each time the page fails everyone would be told
-        that the schedule is off, and minutes later that it is back."""
+    def __init__(self, region: str, groups: GroupMap = plain_groups) -> None:
         if not re.fullmatch(r"[a-z-]{2,20}", region):
             raise ValueError(f"Bad outage-data-ua region {region!r}")
         self.region = region
         self.groups = groups
-        self.after_page = after_page
+        self._emergency_until: datetime | None = None
 
     @property
     def name(self) -> str:
         return f"outage-data-ua {self.region}"
 
     async def fetch(self, http: Fetcher, now: datetime) -> dict[date, DaySchedule]:
-        resp = await http.get(MIRROR_URL.format(region=self.region))
-        return parse_mirror(resp.json(), now, self.groups, after_page=self.after_page)
+        payload, schedules = await self._read(http, now)
+        return without_hours(schedules) if self._in_emergency(payload, now) else schedules
+
+    async def _read(self, http: Fetcher, now: datetime) -> tuple[Any, dict[date, DaySchedule]]:
+        payload = (await http.get(MIRROR_URL.format(region=self.region))).json()
+        return payload, parse_mirror(payload, now, self.groups)
+
+    def _in_emergency(self, payload: Any, now: datetime) -> bool:
+        said = reserve_emergency(payload)
+        if said:
+            self._emergency_until = now + EMERGENCY_HOLD
+        elif said is False:
+            self._emergency_until = None
+        # Never longer than the hold, whatever happens to the clock.
+        return self._emergency_until is not None and now < self._emergency_until <= now + EMERGENCY_HOLD
+
+    async def emergency(self, http: Fetcher, now: datetime) -> bool:
+        """For the operator's page: whether emergency outages are on by the reserve. Never raises: a mirror
+        that does not answer, or stopped yesterday, says nothing, and the page's hours are good."""
+        try:
+            async with asyncio.timeout(CHANNEL_TIMEOUT):
+                payload, _ = await self._read(http, now)
+        except (FetchError, TimeoutError):
+            payload = None
+        return self._in_emergency(payload, now)

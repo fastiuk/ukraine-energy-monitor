@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .coordinator import OutageCoordinator, OutagesConfigEntry
-from .entity import OutageEntity, day_outages
+from .entity import OutageEntity, day_outages, in_emergency
 from .ua_outages import KYIV, DayChange
 
 PARALLEL_UPDATES = 0
@@ -34,6 +34,7 @@ def event_data(change: DayChange, group: str) -> dict[str, Any]:
         "date": day.isoformat(),
         "outages": day_outages(change.schedule, group, possible=False),
         "possible": day_outages(change.schedule, group, possible=True),
+        "emergency": in_emergency(change.schedule, group),
     }
     if change.previous is not None:
         data["previous"] = day_outages(change.previous, group, possible=False)

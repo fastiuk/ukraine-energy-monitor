@@ -38,7 +38,7 @@ from ua_outages.providers import (
 )
 from ua_outages.providers._image import decode_png
 from ua_outages.providers.base import NoPicture, NotApplied, SiteMaintenance, SourceBlocked, SourceFormatError
-from ua_outages.registry import OPERATORS_BY_ID, STANDARD_GROUPS
+from ua_outages.registry import OPERATORS, OPERATORS_BY_ID, STANDARD_GROUPS
 from ua_outages.timeline import diff_schedules
 
 OCT17, OCT18 = date(2026, 10, 17), date(2026, 10, 18)
@@ -193,24 +193,113 @@ def test_outage_data_ua_reserve():
     assert s.notes == ("На частині території діють екстрені відключення.", "Графік може не діяти.")
 
 
-def test_a_reserve_after_the_operators_page_leaves_the_hours():
-    """30.12.2026, Odesa: the page showed the usual schedule, the mirror's reserve emergency outages.
-    The page fails now and then: each time everyone would get "no schedule" and then "a schedule"."""
-    payload = {"lastUpdateStatus": {"ok": True}, "fact": fixture_json("dtek_fact.json")}
-    page = dtek.parse_fact(payload["fact"])[OCT18]
-    reserve = {**payload, "meta": {"fallback": True}, "attention": {"text": MIRROR_EVERYWHERE}}
-    s = dtek.parse_mirror(reserve, kyiv(OCT18, 12), after_page=True)[OCT18]
-    assert s.groups == page.groups and s.unknown == {} and s.notes == (EMERGENCY,)
-    assert diff_schedules({OCT18: page}, {OCT18: s}) == diff_schedules({OCT18: s}, {OCT18: page}) == []
-    # The page's own banner, copied by the mirror, says the same in both places.
-    for meta in ({}, {"meta": None}, {"meta": {"fallback": False}}, {"meta": {"fallback": "yes"}}):
-        copy = {**payload, **meta, "attention": {"text": EVERYWHERE}}
-        assert dtek.parse_mirror(copy, kyiv(OCT18, 12), after_page=True)[OCT18].groups == {}
+def reserve(text, bulletin="active", **more):
+    """The mirror's file filled from its reserve, with what it knows from DTEK's channel."""
+    return json.dumps({
+        "lastUpdateStatus": {"ok": True}, "meta": {"fallback": True, "bulletin": bulletin},
+        "attention": {"text": text}, "fact": {**fixture_json("dtek_fact.json"), "update": None}, **more,
+    })  # fmt: skip
 
-    def mirrors(operator_id):
-        return [s.after_page for s in OPERATORS_BY_ID[operator_id].sources if isinstance(s, dtek.OutageDataUa)]
 
-    assert mirrors("dtek-oem") == [True] and mirrors("dtek-krem") == mirrors("dtek-kem") == [False]
+RESERVE_USUAL = "Плановий графік із резервного джерела."
+
+
+def odesa(answers):
+    """Odesa's sources as in the registry, and a poll as the bot does it: the first that answers."""
+    mirror = dtek.OutageDataUa("odesa")
+    sources = (dtek.DtekPage("oem", channel=mirror), mirror)
+    http = RoutedHttp({"/ua/shutdowns": lambda call: answers["page"], "/odesa.json": lambda call: answers["mirror"]})
+
+    def poll(hour, minute=0):
+        for source in sources:
+            try:
+                return asyncio.run(source.fetch(http, kyiv(OCT18, hour, minute)))[OCT18]
+            except FetchError:
+                continue
+        raise AssertionError("no source answered")
+
+    return poll
+
+
+PAGE = f"<script>DisconSchedule.fact = {json.dumps(fixture_json('dtek_fact.json'))}</script>"
+
+
+def test_odesa_emergency_outages_that_only_the_channel_knows():
+    """30.12.2026: the page showed and updated the usual schedule, the channel said that it does not apply."""
+    answers = {"page": PAGE, "mirror": reserve(RESERVE_USUAL, "unknown")}
+    poll = odesa(answers)
+    usual = poll(8)
+    assert usual.groups and usual.notes == ()
+    answers["mirror"] = reserve(MIRROR_EVERYWHERE)
+    off = poll(9)
+    assert off.groups == {} and set(off.unknown.values()) == {EMERGENCY} and off.notes == (EMERGENCY,)
+    # The page fails, the mirror fails, the mirror loses the channel for minutes: nothing to announce.
+    for minute, change in enumerate((
+        {"page": (403, "")}, {"page": "<html>Incapsula</html>"}, {"page": PAGE, "mirror": (503, "")}, {"mirror": "{}"},
+        {"mirror": reserve(RESERVE_USUAL, "unknown")}, {"page": (403, "")}, {"mirror": reserve(MIRROR_EVERYWHERE)},
+    ), 5):  # fmt: skip
+        answers.update(change)
+        assert diff_schedules({OCT18: off}, {OCT18: poll(9, minute)}) == [], change
+    # DTEK says that they are over: at once.
+    answers.update(page=PAGE, mirror=reserve("Відновлено планові графіки. Резервні дані.", "cleared"))
+    assert poll(9, 30) == usual
+
+
+@pytest.mark.parametrize(
+    "silent", [(503, ""), "{}", "[]", "not JSON", reserve(RESERVE_USUAL, "unknown"), reserve(EVERYWHERE, meta={"fallback": False})]
+)
+def test_odesa_hours_come_back_when_the_channel_is_silent_for_an_hour(silent):
+    answers = {"page": PAGE, "mirror": reserve(MIRROR_EVERYWHERE)}
+    poll = odesa(answers)
+    assert poll(9).groups == {}
+    answers["mirror"] = silent
+    assert poll(9, 59).groups == {} and poll(10, 0).groups
+    # A clock set back does not make them last longer.
+    answers["mirror"] = reserve(MIRROR_EVERYWHERE)
+    assert poll(20).groups == {}
+    answers["mirror"] = silent
+    assert poll(12).groups
+
+
+def test_odesa_a_mirror_that_stopped_says_nothing_of_today():
+    fact = {**fixture_json("dtek_fact.json"), "today": int(kyiv(OCT18 - timedelta(days=1), 0).timestamp())}
+    assert odesa({"page": PAGE, "mirror": reserve(MIRROR_EVERYWHERE, fact=fact)})(9).groups
+
+
+def test_odesa_a_part_of_the_region_leaves_the_hours_at_once():
+    answers = {"page": PAGE, "mirror": reserve(MIRROR_EVERYWHERE)}
+    poll = odesa(answers)
+    assert poll(9).groups == {}
+    answers["mirror"] = reserve(MIRROR_PART, "partial")
+    assert poll(9, 5).groups
+
+
+def test_kyiv_region_keeps_emergency_outages_while_the_mirror_loses_the_channel():
+    answers = {"mirror": reserve(MIRROR_EVERYWHERE)}
+    source = dtek.OutageDataUa("kyiv-region")
+    http = RoutedHttp({"/kyiv-region.json": lambda call: answers["mirror"]})
+    seen = []
+    for minute, body in ((0, answers["mirror"]), (5, reserve(RESERVE_USUAL, "unknown")), (10, answers["mirror"])):
+        answers["mirror"] = body
+        seen.append(asyncio.run(source.fetch(http, kyiv(OCT18, 9, minute)))[OCT18])
+    assert seen[0] == seen[1] == seen[2] and seen[0].groups == {}
+
+
+def test_only_odesas_page_asks_the_mirror_about_emergency_outages():
+    pages = {op.id: s for op in OPERATORS for s in op.sources if isinstance(s, dtek.DtekPage) and s.channel}
+    assert list(pages) == ["dtek-oem"]
+    page, mirror = OPERATORS_BY_ID["dtek-oem"].sources
+    assert page.channel is mirror and page.hosts == {"www.dtek-oem.com.ua", "raw.githubusercontent.com"}
+    assert dtek.DtekPage("dnem").hosts == {"www.dtek-dnem.com.ua"}
+
+
+def test_dtek_refusing_a_connection_is_a_block():
+    for body in ((403, "<html>Incapsula</html>"), (403, "")):
+        with pytest.raises(SourceBlocked, match="403"):
+            asyncio.run(dtek.DtekPage("dnem").fetch(RoutedHttp({"/ua/shutdowns": body}), kyiv(OCT18, 9)))
+    with pytest.raises(FetchError, match="503") as other:
+        asyncio.run(dtek.DtekPage("dnem").fetch(RoutedHttp({"/ua/shutdowns": (503, "")}), kyiv(OCT18, 9)))
+    assert not isinstance(other.value, SourceBlocked)
 
 
 def test_dtek_page_banner():

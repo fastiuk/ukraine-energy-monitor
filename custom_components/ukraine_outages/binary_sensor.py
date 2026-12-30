@@ -10,7 +10,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .coordinator import OutageCoordinator, OutagesConfigEntry
-from .entity import OutageEntity, day_outages
+from .entity import OutageEntity, day_outages, in_emergency
 from .ua_outages import KYIV
 
 PARALLEL_UPDATES = 0
@@ -51,7 +51,7 @@ class OutageBinarySensor(OutageEntity, BinarySensorEntity):
         data = coordinator.data or {}
         group = coordinator.group
         days = {"today": data.get(today), "tomorrow": data.get(today + timedelta(days=1))}
-        attributes: dict[str, Any] = {"group": group}
+        attributes: dict[str, Any] = {"group": group, "emergency": in_emergency(days["today"], group)}
         for name, schedule in days.items():
             attributes[name] = day_outages(schedule, group, possible=False)
             attributes[f"{name}_possible"] = day_outages(schedule, group, possible=True)

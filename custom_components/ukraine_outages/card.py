@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import OutageCoordinator
+from .entity import in_emergency
 from .ua_outages import KYIV, Outage, current_outage, next_outage
 
 URL = "/ukraine_outages/ukraine-outages-card.js"
@@ -72,6 +73,7 @@ def card_data(coordinator: OutageCoordinator) -> dict[str, Any]:
                 ],
                 # The group's hours could not be read (some operators publish them only as a picture).
                 "unknown": schedule.unknown.get(group) if schedule else None,
+                "emergency": in_emergency(schedule, group),
                 "notes": list(schedule.notes) if schedule else [],
                 "image_url": schedule.image_url if schedule and (schedule.image_url or "").startswith("https://") else None,
                 "updated_at": schedule.updated_at.isoformat() if schedule and schedule.updated_at else None,

@@ -61,8 +61,8 @@ class FakeHttp:
     def set_user_agent(self, user_agent):
         self.user_agent = user_agent
 
-    async def get(self, url, *, params=None, headers=None):
-        return self._answer(Call("GET", url, dict(params or {}), {}, dict(headers or {})))
+    async def get(self, url, *, params=None, headers=None, answers=()):
+        return self._answer(Call("GET", url, dict(params or {}), {}, dict(headers or {})), answers)
 
     async def post(self, url, *, data=None, params=None, headers=None, answers=()):
         return self._answer(Call("POST", url, dict(params or {}), dict(data or {}), dict(headers or {})), answers)

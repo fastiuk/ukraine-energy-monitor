@@ -7,7 +7,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import ATTRIBUTION, DOMAIN
 from .coordinator import OutageCoordinator
-from .ua_outages import KYIV, DaySchedule, Outage
+from .ua_outages import EMERGENCY, KYIV, DaySchedule, Outage
 
 
 class OutageEntity(CoordinatorEntity[OutageCoordinator]):
@@ -50,3 +50,9 @@ def day_outages(schedule: DaySchedule | None, group: str, *, possible: bool) -> 
     if schedule is None or group not in schedule.groups:
         return None
     return [fmt_outage(o, schedule.day) for o in schedule.outages(group) if o.possible == possible]
+
+
+def in_emergency(schedule: DaySchedule | None, group: str) -> bool:
+    """Emergency outages took the place of the group's hours: there is no schedule to go by, which is
+    not the same as a day without outages."""
+    return schedule is not None and schedule.unknown.get(group) == EMERGENCY

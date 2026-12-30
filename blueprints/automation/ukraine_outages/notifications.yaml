@@ -122,7 +122,9 @@ variables:
     {{ 'сьогодні' if a.get('day') == 'today' else 'завтра' if a.get('day') == 'tomorrow' else a.get('date', '') }}
   outages: >-
     {% set a = trigger.to_state.attributes if trigger is defined and trigger.id == 'schedule' else {} %}
-    {{ (a.get('outages') or []) | join(', ') or 'без відключень' }}
+    {% if a.get('emergency') %}діють аварійні відключення, графік не застосовується
+    {% elif a.get('outages') is none %}години невідомі
+    {% else %}{{ a.get('outages') | join(', ') or 'без відключень' }}{% endif %}
   title: >-
     {% set id = trigger.id if trigger is defined else 'manual' %}
     {% if id == 'soon' %}⚡ Скоро відключення
@@ -137,8 +139,8 @@ variables:
     {% if id == 'soon' %}{{ queue }}: о {{ as_timestamp(states(next_outage_entity)) | timestamp_custom('%H:%M') }} вимкнуть світло.
     {% elif id == 'start' %}{{ queue }}: світло мають вимкнути зараз.
     {% elif id == 'end' %}{{ queue }}: світло мають увімкнути.
-    {% elif id == 'schedule' and event == 'schedule_published' %}{{ queue }}: {{ outages }}.
-    {% elif id == 'schedule' and event == 'schedule_changed' %}{{ queue }}: тепер {{ outages }}{% set p = trigger.to_state.attributes.get('previous') %}{% if p is not none %} (було: {{ p | join(', ') or 'без відключень' }}){% endif %}.
+    {% elif id == 'schedule' and event == 'schedule_published' %}{{ queue }}: {{ outages | trim }}.
+    {% elif id == 'schedule' and event == 'schedule_changed' %}{{ queue }}: тепер {{ outages | trim }}{% set p = trigger.to_state.attributes.get('previous') %}{% if p is not none %} (було: {{ p | join(', ') or 'без відключень' }}){% endif %}.
     {% elif id == 'manual' %}{{ queue }}: сповіщення працюють.
     {% endif %}
 

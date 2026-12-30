@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import async_fire_time_changed, async_mock_service
 
-from custom_components.ukraine_outages.ua_outages import DaySchedule, Outage
+from custom_components.ukraine_outages.ua_outages import EMERGENCY, DaySchedule, Outage
 
 from .conftest import DAY, GROUP, entity_id, kyiv, schedules, timedelta
 
@@ -72,3 +72,13 @@ async def test_notifications_blueprint(kyiv_hass, freezer, mock_fetch, config_en
     await _at(hass, freezer, kyiv(12, 6))
     assert calls[-1].data["title"].strip() == "✏️ Графік на сьогодні змінено"
     assert "21:00–23:00" in calls[-1].data["message"] and "(було: 10:00–12:00, 21:00–22:30)" in calls[-1].data["message"]
+
+    # Emergency outages: no hours is not "no outages".
+    mock_fetch.return_value = {DAY: DaySchedule(DAY, None, {}, {GROUP: EMERGENCY}, (EMERGENCY,))}
+    await _at(hass, freezer, kyiv(12, 12))
+    assert calls[-1].data["title"].strip() == "✏️ Графік на сьогодні змінено"
+    assert "тепер діють аварійні відключення, графік не застосовується (було: 21:00–23:00)" in calls[-1].data["message"]
+    # Over, and today has no outages left.
+    mock_fetch.return_value = {DAY: DaySchedule(DAY, None, {GROUP: ()})}
+    await _at(hass, freezer, kyiv(12, 18))
+    assert "тепер без відключень." in calls[-1].data["message"]

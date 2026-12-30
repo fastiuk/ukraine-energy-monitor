@@ -67,9 +67,10 @@ def url_on_host(base_url: str, path: object) -> str | None:
 class Provider(ABC):
     """Fetches one operator's schedules from one source.
 
-    Implementations are stateless apart from their parameters and caches that never change
-    a result, so one instance can serve every fetch. ``fetch`` raises ``FetchError`` (or ``SourceFormatError``) when the source
-    is unreachable or unrecognisable; an empty dict means nothing is published.
+    Implementations are stateless apart from their parameters, caches that never change
+    a result and what ``OutageDataUa`` remembers of emergency outages, so one instance can serve
+    every fetch. ``fetch`` raises ``FetchError`` (or ``SourceFormatError``) when the source is
+    unreachable or unrecognisable; an empty dict means nothing is published.
     """
 
     #: Hosts this source may contact; requests anywhere else are refused.

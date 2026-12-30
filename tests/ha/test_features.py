@@ -11,7 +11,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 
 from custom_components.ukraine_outages.card import card_data
 from custom_components.ukraine_outages.const import CONF_ADDRESS, CONF_ADDRESS_LABEL, CONF_GROUP, CONF_OPERATOR, DOMAIN
-from custom_components.ukraine_outages.ua_outages import DaySchedule, FetchError, Outage
+from custom_components.ukraine_outages.ua_outages import EMERGENCY, DaySchedule, FetchError, Outage
 
 from .conftest import DAY, GROUP, OPERATOR, UNIQUE_ID, entity_id, kyiv, schedules
 
@@ -190,7 +190,7 @@ async def test_card_data(kyiv_hass, freezer, mock_fetch, config_entry, hass_ws_c
         {"from": 720, "to": 750, "possible": True},
         {"from": 1260, "to": 1350, "possible": False},
     ]
-    assert tomorrow == {"date": "2026-10-18", "published": False, "outages": [], "unknown": None, "notes": [], "image_url": None, "updated_at": None}
+    assert tomorrow == {"date": "2026-10-18", "published": False, "outages": [], "unknown": None, "emergency": False, "notes": [], "image_url": None, "updated_at": None}
     assert data["current"]["end"].startswith("2026-10-17T12:00") and not data["current"]["possible"]
     assert data["source"]["ok"] is True
 
@@ -304,7 +304,17 @@ async def test_a_published_day_without_the_groups_hours_is_unknown_not_power_on(
     await _poll(hass, freezer, kyiv(10, 36))
     assert hass.states.get(outage).state == "unknown"
     assert card_data(config_entry.runtime_data)["days"][0]["unknown"] == "Нерозпізнаний графік"
+    assert not card_data(config_entry.runtime_data)["days"][0]["emergency"]
+    assert hass.states.get(outage).attributes["emergency"] is False
+
+    mock_fetch.return_value = {DAY: DaySchedule(DAY, None, {}, {GROUP: EMERGENCY}, (EMERGENCY,))}
+    await _poll(hass, freezer, kyiv(10, 42))
+    assert hass.states.get(outage).state == "unknown" and hass.states.get(outage).attributes["emergency"] is True
+    assert card_data(config_entry.runtime_data)["days"][0]["emergency"]
+    event = hass.states.get(entity_id(hass, "event", "schedule"))
+    assert event.attributes["event_type"] == "schedule_changed"
+    assert event.attributes["emergency"] is True and event.attributes["outages"] is None  # not [], "no outages"
 
     mock_fetch.return_value = {DAY: DaySchedule(DAY, None, {GROUP: ()})}  # listed, with no outages
-    await _poll(hass, freezer, kyiv(10, 42))
+    await _poll(hass, freezer, kyiv(10, 48))
     assert hass.states.get(outage).state == "off" and hass.states.get(hours).state == "0.0"

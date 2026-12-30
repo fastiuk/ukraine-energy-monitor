@@ -29,6 +29,9 @@ const STRINGS = {
     left: "через {left}",
     nothing: "Відключень за графіком не видно",
     nothing_published: "Графік ще не опубліковано",
+    emergency: "Аварійні відключення",
+    no_schedule: "Графік не діє",
+    hours_unknown: "Годин на сьогодні немає",
     today: "Сьогодні",
     tomorrow: "Завтра",
     not_published: "Ще не опубліковано",
@@ -62,6 +65,10 @@ const STRINGS = {
     on_tomorrow: "Back tomorrow at {time}",
     left: "in {left}",
     nothing: "No scheduled outages ahead",
+    nothing_published: "No schedule published yet",
+    emergency: "Emergency outages",
+    no_schedule: "The schedule does not apply",
+    hours_unknown: "No hours for today",
     today: "Today",
     tomorrow: "Tomorrow",
     not_published: "Not published yet",
@@ -282,6 +289,10 @@ class UkraineOutagesCard extends HTMLElement {
         })}`,
       };
     }
+    // Published without this queue's hours: no known outage does not mean there is power.
+    const [day] = data.days;
+    if (day.emergency) return { state: "maybe", label: t.emergency, when: t.no_schedule };
+    if (day.published && day.unknown) return { state: "unknown", label: t.unknown, when: t.hours_unknown };
     const next = data.next && Date.parse(data.next.start) > now ? data.next : null;
     if (next) {
       const tomorrow = kyivDate(next.start) !== today;
@@ -315,7 +326,7 @@ class UkraineOutagesCard extends HTMLElement {
     head.append(el("span", "", name));
     const definite = day.outages.filter((o) => !o.possible).reduce((sum, o) => sum + (o.to - o.from), 0);
     head.append(
-      el("span", "sum", !day.published ? t.not_published : day.unknown ? t.picture : definite ? fill(t.without, { hours: span(definite, t) }) : t.no_outages),
+      el("span", "sum", !day.published ? t.not_published : day.emergency ? t.no_schedule : day.unknown ? t.picture : definite ? fill(t.without, { hours: span(definite, t) }) : t.no_outages),
     );
     box.append(head, this._bar(day, nowMinute, false));
     const ticks = el("div", "ticks");

@@ -87,6 +87,9 @@ class Region:
     occupied: bool = False
 
 
+#: Both a source and what Odesa's page asks about emergency outages.
+_ODESA_MIRROR = OutageDataUa("odesa")
+
 OPERATORS: tuple[Operator, ...] = (
     Operator("crimea", "Автономна Республіка Крим", "crimea", "", note=OCCUPIED),
     Operator(
@@ -172,7 +175,7 @@ OPERATORS: tuple[Operator, ...] = (
     ),
     Operator(
         "dtek-oem", "ДТЕК Одеські електромережі", "odeska", "https://www.dtek-oem.com.ua/ua/shutdowns",
-        sources=(DtekPage("oem"), OutageDataUa("odesa", after_page=True)),
+        sources=(DtekPage("oem", channel=_ODESA_MIRROR), _ODESA_MIRROR),
     ),
     Operator(
         "poltava-oe", "Полтаваобленерго", "poltavska", "https://www.poe.pl.ua/disconnection/power-outages/",

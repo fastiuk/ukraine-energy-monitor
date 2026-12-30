@@ -24,7 +24,7 @@ import certifi
 from multidict import CIMultiDict
 from yarl import URL
 
-USER_AGENT = "ukraine-energy-monitor/0.7.17 (+https://github.com/fastiuk/ukraine-energy-monitor)"
+USER_AGENT = "ukraine-energy-monitor/0.7.18 (+https://github.com/fastiuk/ukraine-energy-monitor)"
 #: The biggest real page (a DTEK shutdowns page) is about 1 MB.
 MAX_BYTES = 5 * 1024 * 1024
 #: Never contacted, whatever a source declares: the aggressor's domains, where the occupation
@@ -158,8 +158,9 @@ class Fetcher:
         *,
         params: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
+        answers: Collection[int] = (),
     ) -> Response:
-        return await self.request("GET", url, params=params, headers=headers)
+        return await self.request("GET", url, params=params, headers=headers, answers=answers)
 
     async def post(
         self,
