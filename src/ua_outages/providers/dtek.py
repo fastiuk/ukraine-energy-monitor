@@ -37,7 +37,7 @@ from typing import Any
 from ..http import FetchError, Fetcher
 from ..models import EMERGENCY, KYIV, DaySchedule, Outage, Slot, outages_from_slots
 from ._text import MAX_NOTE, html_lines
-from .base import Kind, Provider, SourceBlocked, fail
+from .base import Kind, Provider, SourceBlocked, SourceStopped, fail
 
 #: Hour value → its two half-hour cells.
 HOUR_STATES = {
@@ -246,8 +246,16 @@ class DtekPage(Provider):
         if resp.status == 403:  # by turns with Imperva's page (29–30.12.2026): refused, not changed
             raise SourceBlocked("DTEK: the site refuses this connection (HTTP 403)")
         schedules = await asyncio.to_thread(parse_page, resp.text(), self.groups)
-        if self.channel is not None and await self.channel.emergency(http, now):
-            return without_hours(schedules)
+        if self.channel is None:
+            return schedules
+        everywhere, last_said = await self.channel.emergency(http, now)
+        if everywhere:
+            schedules = without_hours(schedules)
+        today = now.astimezone(KYIV).date()
+        if last_said is not None and today not in schedules:
+            # Only a note: no group is mentioned, so the day still counts as not published.
+            note = f"Станом на {last_said:%d.%m} діяли екстрені відключення, про їх скасування даних немає."
+            schedules = {today: DaySchedule(today, notes=(note,)), **schedules}
         return schedules
 
 
@@ -260,6 +268,9 @@ MIRROR_ROLLOVER = timedelta(hours=1)
 #: are over. Now and then it can't read DTEK's channel (Odesa, 30.12.2026, 11:42–11:47): each time
 #: everyone would be told that the schedule is back, and minutes later that it is off again.
 EMERGENCY_HOLD = timedelta(hours=1)
+#: How many days back the mirror's last word of emergency outages is still worth a note while the page
+#: gives no hours for today: the mirror stops writing the file then (Odesa, 31.12.2026).
+LAST_SAID_DAYS = 2
 #: Seconds the operator's page waits for the mirror.
 CHANNEL_TIMEOUT = 20
 
@@ -273,7 +284,7 @@ def parse_mirror(payload: Any, now: datetime, groups: GroupMap = plain_groups) -
     fact = payload.get("fact")
     schedules = parse_fact(fact, groups)
     if (today := _day(fact.get("today"))) < (now - MIRROR_ROLLOVER).astimezone(KYIV).date():
-        raise FetchError(f"outage-data-ua: the mirror stopped on {today.isoformat()}")
+        raise SourceStopped(f"outage-data-ua: the mirror stopped on {today.isoformat()}")
     return apply_banner(schedules, _attention(payload))
 
 
@@ -293,6 +304,16 @@ def reserve_emergency(payload: Any) -> bool | None:
     if isinstance(text, str) and read_banner(text)[0]:
         return True
     return False if meta.get("bulletin") in ("cleared", "partial") else None
+
+
+def last_said_emergency(payload: Any, now: datetime) -> date | None:
+    """The day of the mirror's file if emergency outages were on in it, though the file may have stopped
+    since: today or up to ``LAST_SAID_DAYS`` before."""
+    if not reserve_emergency(payload):
+        return None
+    fact = payload.get("fact")
+    day = _day(fact.get("today") if isinstance(fact, dict) else None)
+    return day if 0 <= (now.astimezone(KYIV).date() - day).days <= LAST_SAID_DAYS else None
 
 
 class OutageDataUa(Provider):
@@ -320,8 +341,11 @@ class OutageDataUa(Provider):
         return without_hours(schedules) if self._in_emergency(payload, now) else schedules
 
     async def _read(self, http: Fetcher, now: datetime) -> tuple[Any, dict[date, DaySchedule]]:
-        payload = (await http.get(MIRROR_URL.format(region=self.region))).json()
+        payload = await self._payload(http)
         return payload, parse_mirror(payload, now, self.groups)
+
+    async def _payload(self, http: Fetcher) -> Any:
+        return (await http.get(MIRROR_URL.format(region=self.region))).json()
 
     def _in_emergency(self, payload: Any, now: datetime) -> bool:
         said = reserve_emergency(payload)
@@ -332,12 +356,16 @@ class OutageDataUa(Provider):
         # Never longer than the hold, whatever happens to the clock.
         return self._emergency_until is not None and now < self._emergency_until <= now + EMERGENCY_HOLD
 
-    async def emergency(self, http: Fetcher, now: datetime) -> bool:
-        """For the operator's page: whether emergency outages are on by the reserve. Never raises: a mirror
-        that does not answer, or stopped yesterday, says nothing, and the page's hours are good."""
+    async def emergency(self, http: Fetcher, now: datetime) -> tuple[bool, date | None]:
+        """For the operator's page: whether emergency outages are on by the reserve, and the day it last said
+        so (``last_said_emergency``), for a page without hours. Never raises: a mirror that does not answer
+        says nothing, one that stopped yesterday only the latter, and the page's hours are good."""
+        last_said = None
         try:
             async with asyncio.timeout(CHANNEL_TIMEOUT):
-                payload, _ = await self._read(http, now)
+                payload = await self._payload(http)
+            last_said = last_said_emergency(payload, now)
+            parse_mirror(payload, now, self.groups)
         except (FetchError, TimeoutError):
             payload = None
-        return self._in_emergency(payload, now)
+        return self._in_emergency(payload, now), last_said

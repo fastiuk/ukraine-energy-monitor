@@ -80,6 +80,15 @@ def test_merge_keeps_stored_days_and_groups():
     assert merged[DAY].groups["1.2"] == (off(DAY, 10, 12),)
 
 
+def test_a_day_with_only_a_note_is_not_kept():
+    day = date(2026, 12, 31)
+    note = {day: DaySchedule(day, notes=("Станом на 30.12 діяли екстрені відключення.",))}
+    hours = {day: DaySchedule(day, groups={"1.1": ()})}
+    assert merge_schedules({}, note, since=day) == note
+    assert merge_schedules(note, {}, since=day) == {}
+    assert merge_schedules(note, hours, since=day) == hours
+
+
 def test_schedules_are_trimmed_to_known_days_and_groups():
     """A broken or hostile source can't make anyone keep years of days or invented groups."""
     days = {DAY + timedelta(days=n): schedule(DAY + timedelta(days=n), {"1.1": (), "evil": ()}) for n in range(-3, 400)}

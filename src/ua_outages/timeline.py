@@ -80,8 +80,9 @@ def diff_schedules(
     changes = []
     for day in sorted(new):
         current, previous = new[day], old.get(day)
-        if previous is None:
-            changes.append(DayChange(current, None, tuple(current.mentioned_groups())))
+        if previous is None or not previous.mentioned_groups():  # a day with only a note is not published yet
+            if groups := tuple(current.mentioned_groups()):
+                changes.append(DayChange(current, None, groups))
             continue
         changed = tuple(
             g
@@ -124,10 +125,11 @@ def merge_schedules(
     """Combine stored and fresh schedules, keeping days from ``since`` to ``DAYS_AHEAD`` after it.
 
     Days and groups the fresh fetch lacks are kept from the stored version, so a
-    temporarily empty page neither wipes reminders nor re-announces the schedule.
+    temporarily empty page neither wipes reminders nor re-announces the schedule. A day with
+    only a note goes when the fetch no longer has it: there is nothing to keep but old words.
     """
     last = since + timedelta(days=DAYS_AHEAD)
-    merged = {day: s for day, s in old.items() if since <= day <= last}
+    merged = {day: s for day, s in old.items() if since <= day <= last and s.mentioned_groups()}
     for day, schedule in new.items():
         if not since <= day <= last:
             continue

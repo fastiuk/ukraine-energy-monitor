@@ -14,6 +14,7 @@ from .providers.base import (
     SiteMaintenance,
     SourceBlocked,
     SourceFormatError,
+    SourceStopped,
     Step,
 )
 from .registry import OPERATORS, REGIONS, Operator, Region, available_operators, operator, region
@@ -55,6 +56,7 @@ __all__ = [
     "Slot",
     "SourceBlocked",
     "SourceFormatError",
+    "SourceStopped",
     "Step",
     "available_operators",
     "combine_schedules",

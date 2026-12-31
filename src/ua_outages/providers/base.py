@@ -36,6 +36,10 @@ class NoPicture(FetchError):
     and says nothing about the picture's format: a file that is gone is a 404."""
 
 
+class SourceStopped(FetchError):
+    """Someone else's copy is no longer updated: it is still on a past day. It answers, in the right format."""
+
+
 class NotApplied(FetchError):
     """The operator says hourly schedules do not apply now and shows nothing to read in their place
     (e.g. its address search is gone until they do)."""

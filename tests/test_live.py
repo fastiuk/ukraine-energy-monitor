@@ -23,6 +23,7 @@ from ua_outages import (
     SearchUnavailable,
     SiteMaintenance,
     SourceBlocked,
+    SourceStopped,
     now_kyiv,
     operator,
 )
@@ -160,6 +161,13 @@ def test_source(operator, source):
             raise
         _summary(f"- **{operator.id}** / {source.name}: сервер не віддав картинку з-за кордону")
         pytest.skip(f"no picture for this connection from abroad: {err}")
+    except SourceStopped as err:
+        # 31.12.2026: Odesa's file in the mirror stayed on the day before while DTEK's page answered: five red
+        # runs. A mirror that is the operator's first source (Kyiv region) is a failure.
+        if source is operator.sources[0]:
+            raise
+        _summary(f"- **{operator.id}** / {source.name}: запасне джерело не оновлюється ({cell(str(err))})")
+        pytest.skip(f"the fallback is no longer updated: {err}")
     except FetchError as err:
         # 28.12.2026: GitHub answered 503 for the mirror's file, and the whole run was red. An operator
         # with no working source at all is the status check's to report, every three hours.

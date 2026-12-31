@@ -6,7 +6,7 @@ import aiohttp
 import pytest
 import test_live
 
-from ua_outages import Fetcher, FetchError, NoPicture
+from ua_outages import Fetcher, FetchError, NoPicture, SourceStopped
 from ua_outages.providers.base import SourceFormatError
 
 URL = "https://mirror.example/data/odesa.json"
@@ -93,6 +93,23 @@ def test_a_fallback_in_another_format_is_a_failure(monkeypatch):
     monkeypatch.setattr(test_live, "RETRY_AFTER", 0)
     with pytest.raises(SourceFormatError):
         test_live.test_source(SimpleNamespace(id="dtek-oem", groups=(), sources=(Source(), source)), source)
+
+
+@pytest.mark.parametrize("fallback", [True, False])
+def test_a_mirror_that_stopped_is_a_failure_only_as_the_first_source(monkeypatch, capsys, fallback):
+    """Odesa's file stayed on 30.12.2026 for a day while DTEK's page answered."""
+
+    class Stopped(Source):
+        async def fetch(self, http, now):
+            raise SourceStopped("outage-data-ua: the mirror stopped on 2026-12-30")
+
+    source = Stopped()
+    monkeypatch.setattr(test_live, "RETRY_AFTER", 0)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    op = SimpleNamespace(id="dtek-oem", groups=(), sources=(Source(), source) if fallback else (source,))
+    with pytest.raises(pytest.skip.Exception if fallback else SourceStopped):
+        test_live.test_source(op, source)
+    assert ("запасне джерело не оновлюється" in capsys.readouterr().out) is fallback
 
 
 @pytest.mark.parametrize("abroad", [True, False])

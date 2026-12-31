@@ -245,6 +245,62 @@ def test_odesa_emergency_outages_that_only_the_channel_knows():
     assert poll(9, 30) == usual
 
 
+EMPTY_PAGE = '<script>DisconSchedule.fact = {"data": [], "update": "30.12.2026 13:17", "today": 1798668000}</script>'
+
+
+def empty_page(mirror, now):
+    """What Odesa's page without a schedule gives beside this file of the mirror."""
+    http = RoutedHttp({"/ua/shutdowns": lambda call: EMPTY_PAGE, "/odesa.json": lambda call: mirror})
+    return asyncio.run(dtek.DtekPage("oem", channel=dtek.OutageDataUa("odesa")).fetch(http, now))
+
+
+@pytest.mark.parametrize("days", [0, 1, 2])
+def test_odesa_last_word_of_emergency_outages_stays_as_a_note(days):
+    """31.12.2026: the page had no schedule, and the mirror's file stayed on the day before, when emergency
+    outages were on: "nothing published" said nothing of them."""
+    day = OCT18 + timedelta(days=days)
+    s = empty_page(reserve(MIRROR_EVERYWHERE), kyiv(day, 9))
+    assert list(s) == [day] and s[day].mentioned_groups() == []
+    assert s[day].notes == ("Станом на 18.10 діяли екстрені відключення, про їх скасування даних немає.",)
+    # Nothing to announce, unlike the schedule that comes later.
+    assert diff_schedules({}, s) == []
+    hours = DaySchedule(day, groups={"1.1": ()})
+    (change,) = diff_schedules(s, {day: hours})
+    assert change.published and change.groups == ("1.1",)
+
+
+@pytest.mark.parametrize(
+    ("mirror", "days"),
+    [
+        (reserve(MIRROR_EVERYWHERE), 3),
+        (reserve(MIRROR_EVERYWHERE), -1),
+        (reserve("Відновлено планові графіки. Резервні дані.", "cleared"), 1),
+        (reserve(MIRROR_PART, "partial"), 1),
+        (reserve(RESERVE_USUAL, "unknown"), 1),
+        (reserve(MIRROR_EVERYWHERE, meta={"fallback": False}), 1),
+        (reserve(MIRROR_EVERYWHERE, fact=None), 1),
+        (reserve(MIRROR_EVERYWHERE, fact={"data": [], "today": "x"}), 1),
+        ((503, ""), 1),
+        ("[]", 1),
+        ("not JSON", 1),
+    ],
+)
+def test_odesa_no_note_without_a_recent_word_of_emergency_outages(mirror, days):
+    assert empty_page(mirror, kyiv(OCT18 + timedelta(days=days), 9)) == {}
+
+
+def test_odesa_hours_on_the_page_win_over_yesterdays_word():
+    fact = fixture_json("dtek_fact.json")
+    (stamp, hours), = fact["data"].items()
+    fact["data"], fact["today"] = {str(int(stamp) + 86400): hours}, int(stamp) + 86400
+    answers = {"/ua/shutdowns": lambda call: f"<script>DisconSchedule.fact = {json.dumps(fact)}</script>",
+               "/odesa.json": lambda call: reserve(MIRROR_EVERYWHERE)}  # fmt: skip
+    day = OCT18 + timedelta(days=1)
+    page = dtek.DtekPage("oem", channel=dtek.OutageDataUa("odesa"))
+    s = asyncio.run(page.fetch(RoutedHttp(answers), kyiv(day, 9)))
+    assert s[day].groups and s[day].notes == ()
+
+
 @pytest.mark.parametrize(
     "silent", [(503, ""), "{}", "[]", "not JSON", reserve(RESERVE_USUAL, "unknown"), reserve(EVERYWHERE, meta={"fallback": False})]
 )
